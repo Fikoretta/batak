@@ -8,20 +8,22 @@
   const BOT_NAMES = ['Bot Cem', 'Bot Ece', 'Bot Can', 'Bot Su'];
   // opts: masa ayarlarında sorulanlar; cfg: o oyunun varsayılanları
   const GAMES = {
-    esli: { name: 'Eşli batak', opts: ['target', 'bo', 'lock', 'time'], cfg: { target: 61, bo: 3 } },
-    gomme: { name: 'Gömmeli batak', opts: ['target', 'bo', 'lock', 'time'], cfg: { target: 31, bo: 1 } },
-    u358: { name: '3-5-8', opts: ['hands', 'lock', 'time'], cfg: {} },
-    pisti: { name: 'Pişti', opts: ['pk', 'target', 'bo', 'time'], cfg: { target: 101, bo: 1 } }
+    esli: { name: 'Eşli batak', opts: ['target', 'bo', 'lock'], cfg: { target: 61, bo: 3 } },
+    gomme: { name: 'Gömmeli batak', opts: ['target', 'bo'], cfg: { target: 31, bo: 1 } },
+    u358: { name: '3-5-8', opts: ['hands'], cfg: {} },
+    pisti: { name: 'Pişti', opts: ['pk', 'by', 'bo'], cfg: { bo: 1 } }
   };
   const CFG_CHOICES = {
     target: [31, 51, 61, 81, 101], // bir parti bu puanda biter
     bo: [3, 1],                 // 3: iki parti alan kazanır (best of 3), 1: tek parti
-    lock: [0, 1],               // 1: koz çakılmadan koz çıkılmaz
-    hands: [6, 9, 12, 24],      // 3-5-8 kaç el sürer
-    pk: [4, 2]                  // pişti kaç kişi: 4 eşli, 2 karşılıklı
+    lock: [0, 1],               // eşlide 1: koz çakılmadan koz çıkılmaz (üçlü oyunlarda hep böyle)
+    hands: [4, 8, 12, 16, 20, 24], // 3-5-8 kaç el sürer
+    pk: [4, 2],                 // pişti kaç kişi: 4 eşli, 2 karşılıklı
+    by: [0, 1]                  // pişti neye göre biter: 0 puan, 1 el sayısı
   };
-  const MAX_TIME = 300;         // hamle süresi 0..300 sn, 0: sınırsız
-  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, time: 0 };
+  // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter
+  const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50] };
+  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, by: 0, time: 0, pt: 101, ph: 5 };
   const LADDER = [31, 51, 61, 81, 101, 111]; // 1-1 olunca son parti bir üst basamağa oynanır
   const MIN_BID = 8, MIN_DEF = 2; // en düşük ihale; ihaleyi almayan taraf en az 2 el almalı
   const ACTING = ['bid', 'trump', 'bury', 'give', 'play'];
@@ -49,11 +51,11 @@
     return d;
   }
 
-  const okCfg = (k, v) => k === 'time' ? Number.isInteger(v) && v >= 0 && v <= MAX_TIME : Object.hasOwn(CFG_CHOICES, k) && CFG_CHOICES[k].includes(v);
+  const okCfg = (k, v) => Object.hasOwn(NUMS, k) ? Number.isInteger(v) && v >= NUMS[k][0] && v <= NUMS[k][1] : Object.hasOwn(CFG_CHOICES, k) && CFG_CHOICES[k].includes(v);
   function cleanCfg(want) { // want: hatırlanan ya da istenen ayarlar; geçersiz olanı oyunun varsayılanı alır
     const mode = want && typeof want.mode === 'string' && Object.hasOwn(GAMES, want.mode) ? want.mode : 'esli';
     const cfg = { ...BASE_CFG, ...GAMES[mode].cfg, mode };
-    for (const k of ['time', ...Object.keys(CFG_CHOICES)]) if (want && okCfg(k, want[k])) cfg[k] = want[k];
+    for (const k of [...Object.keys(NUMS), ...Object.keys(CFG_CHOICES)]) if (want && okCfg(k, want[k])) cfg[k] = want[k];
     return cfg;
   }
 
@@ -83,8 +85,10 @@
   }
 
   // Bu partinin bitiş puanı: iki taraf da birer parti aldıysa bir üst basamak.
-  const up = t => LADDER[LADDER.indexOf(t) + 1];
-  const goal = st => st.cfg.bo === 3 && st.parts.filter(p => p === 1).length > 1 ? up(st.cfg.target) : st.cfg.target;
+  const up = t => LADDER.find(x => x > t) || t + 10;
+  const base = cfg => cfg.mode === 'pisti' ? cfg.pt : cfg.target;
+  const goal = st => st.cfg.bo === 3 && st.parts.filter(p => p === 1).length > 1 ? up(base(st.cfg)) : base(st.cfg);
+  const handCap = cfg => cfg.mode === 'u358' ? cfg.hands : cfg.mode === 'pisti' && cfg.by ? cfg.ph : 0; // el sayısıyla biten oyun kaç el; 0: puanla biter
 
   const bidStart = st => next(st.dealer, N(st));
   const perHand = st => N(st) === 4 ? 13 : 16; // bataklarda kişi başı kart ve el sayısı
@@ -98,12 +102,11 @@
   function deal(st) {
     const n = N(st), mode = st.cfg.mode;
     if (st.phase === 'partEnd') { st.score = zeros(sides(st)); st.history = []; }
-    // 3-5-8'de dağıtma sola geçer: 5'i alan sonraki el 8, sonra 3 olur
-    st.dealer = st.dealer < 0 ? randInt(n) : mode === 'u358' ? (st.dealer + 2) % 3 : next(st.dealer, n);
+    st.dealer = st.dealer < 0 ? randInt(n) : next(st.dealer, n);
     Object.assign(st, {
       bids: Array(n).fill(null), out: [], high: null, forced: false, trump: -1, declarer: -1,
       trick: [], last: null, seen: [], won: zeros(n), broken: false, result: null,
-      kitty: [], buried: [], got: [], tgt: null, swaps: [], swapLog: []
+      kitty: [], buried: [], got: [], tgt: null, swaps: [], swapLog: [], tried: []
     });
     st.tk++;
     if (mode === 'pisti') return dealPisti(st);
@@ -112,31 +115,35 @@
     st.kitty = d.slice(n * per);
     if (mode !== 'u358') { st.phase = 'bid'; st.turn = bidStart(st); return; }
     st.declarer = next(st.dealer, 3);
-    st.tgt = [0, 1, 2].map(s => s === st.dealer ? 5 : s === st.declarer ? 8 : 3);
+    st.tgt = [0, 1, 2].map(s => s === st.dealer ? 3 : s === st.declarer ? 8 : 5); // sağa doğru 8, 5, 3; bu el 8 olan sonraki el 3 olur
     st.swaps = swapPlan(st);
     st.phase = st.swaps.length ? 'give' : 'trump'; st.turn = st.swaps.length ? st.swaps[0].f : st.declarer;
   }
 
-  // 3-5-8: önceki elde fazla alan, eksik kalana fazlası kadar kart verir. Her 4 elde bir af vardır.
+  // 3-5-8: önceki elde fazla alan, eksik kalanla fazlası kadar takas yapar. Sıra hep çok el alması gerekenin zararına:
+  // fazla alan iki kişiyse az el alması gereken önce başlar, eksik iki kişiyse önce az el alması gerekenden alınır. Her 4 elde bir af vardır.
   function swapPlan(st) {
     const h = st.history.length;
     if (!h || h % 4 === 0) return [];
-    const d = st.history[h - 1].delta.slice(), plan = [], byTgt = (a, b) => st.tgt[b] - st.tgt[a];
-    for (const f of [0, 1, 2].filter(s => d[s] > 0).sort(byTgt)) while (d[f] > 0) {
-      const t = [0, 1, 2].filter(s => d[s] < 0).sort((a, b) => d[a] - d[b] || byTgt(a, b))[0];
-      d[f]--; d[t]++; plan.push({ f, t });
-    }
+    const d = st.history[h - 1].delta.slice(), plan = [], low = [0, 1, 2].sort((a, b) => st.tgt[a] - st.tgt[b]);
+    for (const f of low) for (const t of low) while (d[f] > 0 && d[t] < 0) { d[f]--; d[t]++; plan.push({ f, t }); }
     return plan;
   }
-  function give(st, s, c) { // alan, o renkten en büyüğünü geri verir; daha büyüğü yoksa kart aynen döner
+  // Bu takasta geçilemediği belli olan kartlar: denenen kart ve o rengin daha büyükleri.
+  const deadCards = st => st.phase !== 'give' ? [] : st.hands[st.turn].filter(x => st.tried.some(y => suit(y) === suit(x) && x >= y));
+  function give(st, s, c) { // karşıdaki, o renkten en büyüğünü verir; geçemezse kart döner ve başka kart denenir
     if (st.phase !== 'give' || st.turn !== s) return 'Sıra sende değil';
     if (!st.hands[s].includes(c)) return 'Bu kart elinde yok';
-    const { t } = st.swaps[0], hi = Math.max(-1, ...st.hands[t].filter(x => suit(x) === suit(c))), r = hi > c ? hi : c;
-    if (r !== c) {
-      st.hands[s] = [...st.hands[s].filter(x => x !== c), r].sort(byCard);
-      st.hands[t] = [...st.hands[t].filter(x => x !== r), c].sort(byCard);
+    if (deadCards(st).includes(c)) return 'Bu kart geçilemiyor, başka kart seç';
+    const { t } = st.swaps[0], top = x => Math.max(-1, ...st.hands[t].filter(y => suit(y) === suit(x)));
+    let r = top(c), all = 0; st.tk++;
+    if (r < c) {
+      if (st.hands[s].some(x => top(x) > x)) { st.tried.push(c); st.swapLog.push({ f: s, t, c, r: c, fail: 1 }); return; }
+      all = 1; r = st.hands[t].reduce((a, b) => rank(b) > rank(a) ? b : a); // hiçbir kart geçilemiyor: elinin en yükseğini verir
     }
-    st.swapLog.push({ f: s, t, c, r }); st.swaps.shift(); st.tk++;
+    st.hands[s] = [...st.hands[s].filter(x => x !== c), r].sort(byCard);
+    st.hands[t] = [...st.hands[t].filter(x => x !== r), c].sort(byCard);
+    st.swapLog.push({ f: s, t, c, r, all }); st.swaps.shift(); st.tried = [];
     if (st.swaps.length) st.turn = st.swaps[0].f; else { st.phase = 'trump'; st.turn = st.declarer; }
   }
 
@@ -168,7 +175,8 @@
     }
     return hand.slice();
   }
-  const legalFor = (st, s) => st.cfg.mode === 'pisti' ? st.hands[s].slice() : legal(st.hands[s], st.trick, st.trump, st.broken, st.cfg.lock);
+  const locked = cfg => cfg.mode !== 'esli' || cfg.lock === 1; // üçlü oyunlarda koz çakılmadan çıkılmaz
+  const legalFor = (st, s) => st.cfg.mode === 'pisti' ? st.hands[s].slice() : legal(st.hands[s], st.trick, st.trump, st.broken, locked(st.cfg));
 
   function endAuction(st) {
     st.declarer = st.high.s; st.turn = st.high.s; st.phase = 'trump';
@@ -205,8 +213,11 @@
   function bury(st, s, cards) {
     if (st.phase !== 'bury' || st.turn !== s) return 'Sıra sende değil';
     if (!Array.isArray(cards) || cards.length !== 4 || new Set(cards).size !== 4 || !cards.every(c => st.hands[s].includes(c))) return '4 kart seçmelisin';
-    st.buried = cards.slice().sort(byCard); st.got = st.kitty; st.kitty = [];
-    st.hands[s] = [...st.hands[s].filter(c => !cards.includes(c)), ...st.got].sort(byCard);
+    st.buried = cards.slice().sort(byCard); st.hands[s] = st.hands[s].filter(c => !cards.includes(c)); st.tk++;
+    if (st.cfg.mode === 'gomme') st.phase = 'show'; else takeKitty(st); // gömmelide yerden gelen kartları önce herkes görür
+  }
+  function takeKitty(st) {
+    st.got = st.kitty; st.kitty = []; st.hands[st.declarer] = [...st.hands[st.declarer], ...st.got].sort(byCard);
     st.phase = 'play'; st.tk++;
   }
 
@@ -243,7 +254,7 @@
     st.phase = 'handEnd';
     const max = Math.max(...st.score), w = st.score.indexOf(max), alone = st.score.filter(x => x === max).length === 1;
     if (!alone) return; // başta eşitlik: bir el daha
-    if (st.cfg.mode === 'u358') { if (st.history.length >= st.cfg.hands) { st.winner = w; st.phase = 'gameEnd'; } return; }
+    const cap = handCap(st.cfg); if (cap) { if (st.history.length >= cap) { st.winner = w; st.phase = 'gameEnd'; } return; }
     if (max < goal(st)) return;
     st.partLog.push({ score: st.score.slice(), w, goal: goal(st) }); st.parts[w]++; st.winner = w;
     st.phase = st.parts[w] >= (st.cfg.bo === 3 ? 2 : 1) ? 'gameEnd' : 'partEnd';
@@ -368,7 +379,7 @@
           if (!a.cfg || typeof a.cfg.mode !== 'string' || !Object.hasOwn(GAMES, a.cfg.mode)) return 'Geçersiz oyun';
           st.cfg = cleanCfg(a.cfg);
         } else {
-          if (!okCfg(a.k, a.v)) return a.k === 'time' ? `Süre 0 ile ${MAX_TIME} saniye arasında olmalı` : 'Geçersiz ayar';
+          if (!okCfg(a.k, a.v)) return Object.hasOwn(NUMS, a.k) ? `${NUMS[a.k][0]} ile ${NUMS[a.k][1]} arasında olmalı` : 'Geçersiz ayar';
           st.cfg[a.k] = a.v;
         }
         if (seats(st.cfg) !== n) reseat(st, online);
@@ -423,7 +434,7 @@
       legal: you >= 0 && st.phase === 'play' && actor(st) === you ? legalFor(st, st.turn) : [] // sıradaki elden oynanabilenler
     });
     if (!pisti) Object.assign(v, {
-      kittyN: st.kitty.length, got: you >= 0 && you === st.declarer ? st.got : [], // yerden gelenleri yalnız kozcu bilir
+      kittyN: st.kitty.length, kittyUp: st.phase === 'show' ? st.kitty : null, dead: st.turn === you ? deadCards(st) : [], got: you >= 0 && you === st.declarer ? st.got : [], // yerden gelenleri yalnız kozcu bilir
       swaps: st.swaps, swapLog: st.swapLog.filter(x => you >= 0 && (x.f === you || x.t === you)) // takası yalnız veren ile alan görür
     });
     else Object.assign(v, {
@@ -463,7 +474,7 @@
     }
     if (st.phase === 'trump') return { t: 'trump', s: bestTrump(hand).s };
     if (st.phase === 'bury') return { t: 'bury', cards: botBury(hand, st.trump) };
-    if (st.phase === 'give') return { t: 'give', c: hand.reduce((x, y) => giveKey(hand, y) < giveKey(hand, x) ? y : x) };
+    if (st.phase === 'give') return { t: 'give', c: hand.filter(c => !deadCards(st).includes(c)).reduce((x, y) => giveKey(hand, y) < giveKey(hand, x) ? y : x) };
     return { t: 'play', c: st.cfg.mode === 'pisti' ? botPisti(st, s) : botCard(st, s) };
   }
   const count = (hand, x) => hand.filter(c => suit(c) === x).length;
@@ -526,6 +537,7 @@
       if (st.tk !== this.tk) { this.tk = st.tk; this.since = now; }
       const el = now - this.since, wait = waitFor(st);
       if (st.phase === 'trickEnd') { if (el < 1500) return false; finishTrick(st); return true; }
+      if (st.phase === 'show') { if (el < 3000) return false; takeKitty(st); return true; }
       if (wait) { if (el < wait) return false; deal(st); return true; }
       if (!ACTING.includes(st.phase)) return false;
       const p = st.players[actor(st)];
@@ -545,7 +557,7 @@
   }
 
   root.Engine = {
-    GAMES, CFG_CHOICES, MAX_TIME, MIN_BID, ACTING, suit, rank, next, sideOf, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
+    GAMES, CFG_CHOICES, NUMS, MIN_BID, base, handCap, locked, takeKitty, ACTING, suit, rank, next, sideOf, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
     bid, pickTrump, bury, give, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
   };
 })(typeof self !== 'undefined' ? self : globalThis);
