@@ -29,7 +29,7 @@ else {
   const card = (c, cls = '') => `<div class="card ${col(E.suit(c))} ${cls}">${FACE[c]}</div>`;
   const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3.500 3.500 0 0 0-3.500 3.500v6a3.500 3.500 0 0 0 7 0v-6A3.500 3.500 0 0 0 12 2zM5 11a1 1 0 0 1 2 0 5 5 0 0 0 10 0 1 1 0 0 1 2 0 7 7 0 0 1-6 6.900V20h3a1 1 0 0 1 0 2H8a1 1 0 0 1 0-2h3v-2.100A7 7 0 0 1 5 11z"/><path class="cut" d="M4 3l17 17" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></svg>';
 
-  let room = null, voice = null, V = null, screen = '', solo = false, status = '', sheet = null, sel = -1, sent = -1, dead = { tk: -1 }, says = {}, html = {}, prev = null, wake = null, want = {}, picks = [];
+  let room = null, voice = null, V = null, screen = '', solo = false, status = '', sheet = null, sel = -1, sent = -1, dead = { tk: -1 }, says = {}, html = {}, prev = null, wake = null, want = {}, picks = [], shut = false;
   const pref = Object.assign({ name: '', tap2: false, mute: false, mode: 'esli', cfgs: {} }, store.get('pref' + profile));
   const GAMES = E.GAMES, MODES = Object.keys(GAMES);
   if (!GAMES[pref.mode]) pref.mode = 'esli';
@@ -117,14 +117,14 @@ else {
   function onview(v) {
     prev = V; V = v;
     if (v.phase !== 'lobby' || Object.keys(want).every(k => v.cfg[k] === want[k])) want = {};
-    if (!prev || prev.tk !== v.tk) { sent = sel = -1; picks = []; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v); }
+    if (!prev || prev.tk !== v.tk) { sent = sel = -1; picks = []; shut = false; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v); }
     if (Object.values(ENDS).includes(sheet) && sheet !== ENDS[v.phase]) sheet = null;
     if ((!prev || prev.phase !== v.phase) && ENDS[v.phase]) sheet = ENDS[v.phase];
     render();
   }
   function feel(p, v) {
     if (v.phase === 'lobby') return;
-    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length)) snap();
+    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) snap();
     if (v.take && v.take.bonus && !(p && p.take)) { [523, 659, 784, 1047].forEach((f, i) => beep(f, .14, .14, i * .08)); buzz(120); }
     if (v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
     if (p && p.phase !== v.phase && ENDS[v.phase]) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
@@ -197,7 +197,7 @@ else {
     put('lvoice', voice ? `<button class="mic ${micCls()}" data-do="mic">${MIC}<span>${!voice.on ? 'Sesli sohbete katıl' : voice.listenOnly ? 'Yalnız dinliyorsun' : voice.mute ? 'Mikrofonun kapalı, aç' : 'Mikrofonun açık, kapat'}</span></button>${voice.on && !voice.listenOnly ? '<button class="quiet" data-do="mic-off">Sesli sohbetten çık</button>' : ''}${inV.length ? `<p class="note">Seste: ${inV.join(', ')}</p>` : ''}` : '');
     const o = (k, t, names, long) => segs(t, E.CFG_CHOICES[k].map((v, i) => `<button data-do="cfg" data-k="${k}" data-n="${v}" aria-pressed="${c[k] === v}" ${A ? '' : 'disabled'}>${names ? names[i] : v}</button>`).join(''), long);
     const OPT = {
-      pk: () => o('pk', 'Kaç kişi', ['4, ortaklı', '2']), hands: () => o('hands', 'Kaç el oynanır', null, 1), by: () => o('by', 'Neye göre biter', ['Puan', 'El sayısı']), target: () => o('target', 'Parti kaçta biter', null, 1),
+      pk: () => o('pk', 'Kaç kişi', ['4, ortaklı', '2']), bluff: () => o('bluff', 'Blöf', ['Yok', 'Blöflü']), hands: () => o('hands', 'Kaç el oynanır', null, 1), by: () => o('by', 'Neye göre biter', ['Puan', 'El sayısı']), target: () => o('target', 'Parti kaçta biter', null, 1),
       bo: () => E.handCap(c) ? '' : o('bo', 'Maç', ['Best of 3', 'Tek parti']) + (c.bo === 3 ? `<p class="note">${n === 3 ? 'İki oyuncu birer parti alırsa sonraki parti' : '1-1 olursa son parti'} ${E.up(E.base(c))} puana oynanır.</p>` : ''),
       lock: () => o('lock', 'Koz ne zaman çekilir', ['Her an', 'Çakılınca'])
     };
@@ -239,7 +239,7 @@ else {
     const mic = $('mic'); mic.hidden = !voice; mic.className = 'icon mic ' + micCls(); put('mic', MIC + (voice && !voice.on && Object.keys(voice.peers).length ? '<em></em>' : ''));
     put('ears', ears().map(e => `<span class="${voice.talking(e.cid) ? 'talk' : ''}">${MIC} ${e.name} de seste</span>`).join(''));
     const op = V.open >= 0 && V.openHand.length ? pos(V.open) : 0, winner = V.phase !== 'trickEnd' ? -1 : M !== 'pisti' ? V.turn : V.take ? V.take.s : -1;
-    $('felt').className = `felt ${op % 2 ? 'o' + op : ''} ${winner >= 0 ? 'w' + pos(winner) : ''}`;
+    $('felt').className = `felt ${V.take && V.take.kind ? 'slow' : ''} ${op % 2 ? 'o' + op : ''} ${winner >= 0 ? 'w' + pos(winner) : ''}`;
     put('fans', V.players.map((x, s) => { const p = pos(s), k = s === V.open ? 0 : x.n; return p ? `<div class="fan f${p}">${Array.from({ length: k }, (_, i) => `<i style="--i:${((i - (k - 1) / 2) * Math.min(1, 13 / k)).toFixed(1)}"></i>`).join('')}</div>` : ''; }).join(''));
 
     for (let s = 0; s < n; s++) {
@@ -272,9 +272,10 @@ else {
     if (mode() !== 'pisti') return put('pile', '<i class="back"></i>'.repeat(kit));
     const L = V.pile, tilt = c => `--r:${c * 37 % 23 - 11}deg;--x:${c * 17 % 13 - 6}%;--y:${c * 29 % 11 - 5}%`;
     const down = Array.from({ length: V.downN }, (_, i) => `<i class="back" style="--r:${i * 14 - 16}deg;--x:${i * 9 - 12}%;--y:0%"></i>`).join('');
-    const up = L.slice(-6).map((p, i, a) => `<i class="${i === a.length - 1 && p.s >= 0 ? 'in d' + pos(p.s) : ''}" style="${tilt(p.c)}">${card(p.c)}</i>`).join('');
-    const k = L.length + V.downN;
-    put('pile', `<div class="heap">${down}${up}</div>${k ? `<p>${V.take ? `${esc(nm(V.take.s))} ${V.take.n} kart aldı` : `Yerde ${k} kart`}</p>` : ''}${V.take && V.take.bonus ? `<strong>Pişti! +${V.take.bonus}</strong>` : ''}`);
+    const up = L.slice(-6).map((p, i, a) => `<i class="${p.shut ? 'back' : ''} ${i === a.length - 1 && p.s >= 0 && !V.claim && !(V.take && V.take.kind) ? 'in d' + pos(p.s) : ''}" style="${tilt(p.shut ? 9 : p.c)}">${p.shut ? '' : card(p.c)}</i>`).join('')
+      + (V.claim ? `<i class="back in d${pos(V.claim.s)}" style="${tilt(9)}"></i>` : '');
+    const k = L.length + V.downN, x = V.take, kind = x && x.kind;
+    const say = V.claim ? `${esc(nm(V.claim.s))} kapalı attı, pişti diyor` : kind === 'ok' ? `Kabul edildi, kart kapalı kaldı` : kind === 'real' ? `Kart açıldı, gerçekten pişti` : kind === 'caught' ? `${esc(nm(x.s))} blöfü yakaladı` : x ? `${esc(nm(x.s))} ${x.n} kart aldı` : `Yerde ${k} kart`;    put('pile', `<div class="heap">${down}${up}</div>${k ? `<p>${say}</p>` : ''}${V.take && V.take.bonus ? `<strong>${kind === 'caught' ? 'Blöf!' : 'Pişti!'} +${V.take.bonus}</strong>` : ''}`);
   }
 
   const talks = x => !!voice && !!x && !!x.cid && voice.talking(x.cid);
@@ -322,7 +323,11 @@ else {
     } else if (need()) {
       const k = need(), g = V.phase === 'bury', own = g ? 0 : V.swaps.filter(x => x.f === V.you).length, t = g ? '' : esc(nm(V.swaps[0].t));
       h = `<div class="ask"><h2>${g ? '4 kart göm' : `${t} için 1 kart seç`}</h2><p class="note">${g ? 'Elinden ayır; yerlerine ortadaki 4 kapalı kart gelecek.' : `Geçen el fazla aldın${own > 1 ? `, ${own} kart vereceksin` : ''}. Verdiğin renkten en büyüğünü sana verir; geçemezse başka kart denersin.`}</p>${log}<button class="go" data-do="pick" ${picks.length === k ? '' : 'disabled'}>${g ? `Göm (${picks.length}/4)` : 'Ver'}</button></div>`;
-    } else if (V.phase === 'bid') h = `<div class="tell">${who} düşünüyor</div>`;
+    } else if (V.phase === 'claim') {
+      if (mine) { const b = E.rank(V.pile[0].c) === 9 ? 20 : 10; h = `<div class="ask claim"><h2>Blöf mü?</h2><div class="cl">${card(V.pile[0].c)}<p class="note">${esc(nm(V.claim.s))} yerdeki bu karta kapalı attı, pişti diyor. Kabul edersen ${b} puan alır. Açtırırsan: pişti çıkarsa ${b * 2} ${n === 4 ? 'onların' : 'onun'}, blöf çıkarsa ${b * 2} ${n === 4 ? 'sizin' : 'senin'}.</p></div><div class="row"><button data-do="claim" data-n="0">Kabul et</button><button class="go" data-do="claim" data-n="1">Aç, görelim</button></div></div>`; }
+      else if (V.you >= 0) h = `<div class="tell deck">${who} karar veriyor</div>`; // izleyende o yerde Otur düğmesi durur
+    } else if (V.canBluff) h = `<button class="shut ${shut ? 'go' : ''}" data-do="shut" aria-pressed="${shut}">${shut ? 'Kart seç, kapalı gidecek' : 'Kapalı at'}</button>`;
+    else if (V.phase === 'bid') h = `<div class="tell">${who} düşünüyor</div>`;
     else if (V.phase === 'trump') h = `<div class="tell ${log ? 'log' : ''}">${who} koz seçiyor${log}</div>`;
     else if (V.phase === 'bury') h = `<div class="tell">${who} 4 kart gömüyor</div>`;
     else if (V.phase === 'give') h = `<div class="tell ${log ? 'log' : ''}">${who}, ${V.swaps[0].t === V.you ? 'sana' : esc(nm(V.swaps[0].t)) + ' için'} kart seçiyor${log}</div>`;
@@ -429,6 +434,7 @@ else {
     if (M === 'pisti') L.push(n === 4 ? 'Karşılıklı oturanlar ortaktır, aldıkları kartlar birlikte sayılır.' : 'İki kişi karşılıklı oynar.', 'Herkese 4 kart dağıtılır, yere 3 kapalı 1 açık kart konur. Eller bitince desteden yeniden 4 kart dağıtılır.',
       'En üstteki kartla aynı değerde kart atan yerdekilerin hepsini alır. Vale her kartı alır. İlk alan, alttaki kapalı kartları da alır ve görür.', 'Yerde tek kart varken onu eşiyle almak piştidir: 10 puan. Tek valeyi valeyle almak 20 puan. Tek kartı valeyle almak pişti sayılmaz.',
       'As ve vale 1, sinek 2 iki, karo 10 üç puandır. Kartların çoğunu toplayan 3 puan daha yazar, 26-26 ise kimse yazmaz.', 'Deste bitince yerde kalan kartlar son alanındır.');
+    if (M === 'pisti' && c.bluff) L.push(`Blöf: yerde tek kart varken kartını kapalı atıp pişti diyebilirsin. Sıradaki rakip kabul ederse kart hiç açılmaz, 10 puanı ve kartları ${n === 4 ? 'takımın' : 'sen'} ${n === 4 ? 'alır' : 'alırsın'}.`, 'Rakip açtırırsa: gerçekten piştiyse 20 puan ve kartlar atanın, blöfse 20 puan ve kartlar açtıranın. Yerdeki kart vale ise bu puanlar iki katıdır.');
     if (M === 'pisti' && c.by) L.push(`${c.ph} el oynanır, toplamı en yüksek olan kazanır; eşitlikte bir el daha oynanır.`);
     if (!E.handCap(c)) {
       L.push(`${E.base(c)} puana ulaşan ${who} ${c.bo === 3 ? 'partiyi' : 'oyunu'} alır; birden fazlası geçtiyse yüksek olan alır, eşitlikte bir el daha oynanır.`);
@@ -459,7 +465,7 @@ else {
     if (!V.legal.includes(c)) return toast(why(c));
     if (pref.tap2 && sel !== c) { sel = c; return hands(); }
     sel = -1; sent = c; hands();
-    const e = room.act({ t: 'play', c, tk: V.tk });
+    const e = room.act({ t: shut && V.canBluff ? 'bluff' : 'play', c, tk: V.tk });
     if (e) { sent = -1; hands(); if (e !== 'stale') toast(e); }
   }
   const setSheet = s => { sheet = s; drawSheet(); };
@@ -481,7 +487,7 @@ else {
     },
     cfg: (n, d) => { want[d.k] = n; const e = room.act({ t: 'cfg', k: d.k, v: n }); if (e) { delete want[d.k]; const x = $('n-' + d.k); if (x) x.value = V.cfg[d.k]; return toast(e); } keep({ ...V.cfg, ...want }); },
     start: () => { flushNums(); act({ t: 'start' }); }, lobby: () => { const e = act({ t: 'lobby' }); if (e || sheet !== 'end') DO.close(); },
-    bid: n => act({ t: 'bid', n }), trump: n => act({ t: 'trump', s: n }), card: tapCard,
+    bid: n => act({ t: 'bid', n }), trump: n => act({ t: 'trump', s: n }), card: tapCard, claim: n => act({ t: 'claim', see: n }), shut: () => { shut = !shut; sel = -1; middle(); hands(); },
     pick: () => { if (picks.length !== need() || !picks.length) return; act(V.phase === 'bury' ? { t: 'bury', cards: picks } : { t: 'give', c: picks[0] }); },
     phrase: n => say(PHRASES[n]),
     mic: async () => {

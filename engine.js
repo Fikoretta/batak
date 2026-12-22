@@ -11,7 +11,7 @@
     esli: { name: 'Eşli batak', opts: ['target', 'bo', 'lock'], cfg: { target: 61, bo: 3 } },
     gomme: { name: 'Gömmeli batak', opts: ['target', 'bo'], cfg: { target: 31, bo: 1 } },
     u358: { name: '3-5-8', opts: ['hands'], cfg: {} },
-    pisti: { name: 'Pişti', opts: ['pk', 'by', 'bo'], cfg: { bo: 1 } }
+    pisti: { name: 'Pişti', opts: ['pk', 'bluff', 'by', 'bo'], cfg: { bo: 1 } }
   };
   const CFG_CHOICES = {
     target: [31, 51, 61, 81, 101], // bir parti bu puanda biter
@@ -19,14 +19,15 @@
     lock: [0, 1],               // eşlide 1: koz çakılmadan koz çıkılmaz (üçlü oyunlarda hep böyle)
     hands: [4, 8, 12, 16, 20, 24], // 3-5-8 kaç el sürer
     pk: [4, 2],                 // pişti kaç kişi: 4 eşli, 2 karşılıklı
+    bluff: [0, 1],              // pişti blöflü mü
     by: [0, 1]                  // pişti neye göre biter: 0 puan, 1 el sayısı
   };
   // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter
   const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50] };
-  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, by: 0, time: 0, pt: 101, ph: 5 };
+  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, time: 0, pt: 101, ph: 5 };
   const LADDER = [31, 51, 61, 81, 101, 111]; // 1-1 olunca son parti bir üst basamağa oynanır
   const MIN_BID = 8, MIN_DEF = 2; // en düşük ihale; ihaleyi almayan taraf en az 2 el almalı
-  const ACTING = ['bid', 'trump', 'bury', 'give', 'play'];
+  const ACTING = ['bid', 'trump', 'bury', 'give', 'play', 'claim'], MOVES = [...ACTING, 'bluff'];
   const JACK = 9;
 
   const suit = c => Math.floor(c / 13);
@@ -106,7 +107,7 @@
     Object.assign(st, {
       bids: Array(n).fill(null), out: [], high: null, forced: false, trump: -1, declarer: -1,
       trick: [], last: null, seen: [], won: zeros(n), broken: false, result: null,
-      kitty: [], buried: [], got: [], tgt: null, swaps: [], swapLog: [], tried: []
+      kitty: [], buried: [], got: [], tgt: null, swaps: [], swapLog: [], tried: [], take: null, claim: null
     });
     st.tk++;
     if (mode === 'pisti') return dealPisti(st);
@@ -272,7 +273,7 @@
   function dealPisti(st) {
     let d; do d = shuffled(); while (rank(d[3]) === JACK); // yerde açık kart vale olmaz
     st.down = d.slice(0, 3); st.pile = [{ s: -1, c: d[3] }]; st.deck = d.slice(4); st.seen = [d[3]];
-    st.cap = [[], []]; st.pis = [[], []]; st.take = null; st.lastTake = -1; st.downSeen = null;
+    st.cap = [[], []]; st.pis = [[], []]; st.take = null; st.claim = null; st.lastTake = -1; st.downSeen = null;
     serve(st); st.phase = 'play'; st.turn = next(st.dealer, N(st));
   }
   const serve = st => { st.hands = st.players.map(() => st.deck.splice(0, 4).sort(byCard)); };
@@ -284,6 +285,22 @@
       st.take = { s, n: st.pile.length + st.down.length, bonus: pis ? rank(c) === JACK ? 20 : 10 : 0 }; st.phase = 'trickEnd'; return;
     }
     if (st.hands.some(h => h.length) || st.deck.length) advance(st); else st.phase = 'trickEnd'; // son kart: ekranda bir an dursun
+  }
+  // Blöflü pişti: yerde tek kart varken kart kapalı atılıp pişti denir. Sıradaki rakip ya kabul eder ya da kartı açtırır.
+  const canBluff = st => st.cfg.mode === 'pisti' && !!st.cfg.bluff && st.phase === 'play' && st.pile.length === 1 && !st.down.length;
+  function bluff(st, s, c) {
+    if (st.phase !== 'play' || st.turn !== s) return 'Sıra sende değil';
+    if (!canBluff(st)) return 'Kapalı kart, yerde tek kart varken atılır';
+    if (!st.hands[s].includes(c)) return 'Bu kart bu elde yok';
+    st.hands[s] = st.hands[s].filter(x => x !== c); st.claim = { s, c };
+    st.phase = 'claim'; st.turn = next(s, N(st)); st.tk++;
+  }
+  function answer(st, s, see) {
+    if (st.phase !== 'claim' || st.turn !== s) return 'Sıra sende değil';
+    const { s: by, c } = st.claim, top = st.pile[0].c, base = rank(top) === JACK ? 20 : 10, real = rank(c) === rank(top);
+    st.pile.push(see ? { s: by, c } : { s: by, c, shut: 1 }); if (see) st.seen.push(c); // kabul edilen kart hiç açılmaz
+    st.take = { s: see && !real ? s : by, n: 2, bonus: see ? base * 2 : base, kind: !see ? 'ok' : real ? 'real' : 'caught' };
+    st.claim = null; st.turn = by; st.phase = 'trickEnd'; st.tk++; // sıra, kapalı atanın sağından sürer
   }
   function advance(st) {
     if (st.hands.every(h => !h.length)) serve(st);
@@ -409,6 +426,8 @@
       case 'bury': return bury(st, s, a.cards);
       case 'give': return give(st, s, a.c);
       case 'play': return play(st, s, a.c);
+      case 'bluff': return bluff(st, s, a.c);
+      case 'claim': return answer(st, s, !!a.see);
     }
     return 'Bilinmeyen işlem';
   }
@@ -438,7 +457,7 @@
       swaps: st.swaps, swapLog: st.swapLog.filter(x => you >= 0 && (x.f === you || x.t === you)) // takası yalnız veren ile alan görür
     });
     else Object.assign(v, {
-      pile: st.pile, downN: st.down.length, deckN: st.deck.length, cards: st.cap.map(x => x.length), pis: st.pis, take: st.take,
+      pile: st.pile.map(p => p.shut && p.s !== you ? { s: p.s, c: -1, shut: 1 } : p), claim: st.claim ? { s: st.claim.s } : null, canBluff: st.turn === you && canBluff(st), downN: st.down.length, deckN: st.deck.length, cards: st.cap.map(x => x.length), pis: st.pis, take: st.take,
       downSeen: st.downSeen && st.downSeen.s === you ? st.downSeen.cards : null // kapalı üç kartı yalnız alan görür
     });
     return v;
@@ -475,7 +494,12 @@
     if (st.phase === 'trump') return { t: 'trump', s: bestTrump(hand).s };
     if (st.phase === 'bury') return { t: 'bury', cards: botBury(hand, st.trump) };
     if (st.phase === 'give') return { t: 'give', c: hand.filter(c => !deadCards(st).includes(c)).reduce((x, y) => giveKey(hand, y) < giveKey(hand, x) ? y : x) };
-    return { t: 'play', c: st.cfg.mode === 'pisti' ? botPisti(st, s) : botCard(st, s) };
+    if (st.phase === 'claim') return { t: 'claim', see: botSees(st, s) };
+    if (st.cfg.mode !== 'pisti') return { t: 'play', c: botCard(st, s) };
+    const c = botPisti(st, s), top = st.pile[0];
+    // Yalnız gerçek bot blöf yapar: kopan oyuncunun yerine oynarken onun adına kumar oynamaz
+    if (canBluff(st) && st.players[s].bot && (rank(c) === rank(top.c) ? randInt(10) < 6 : rank(c) !== JACK && randInt(100) < 18)) return { t: 'bluff', c };
+    return { t: 'play', c };
   }
   const count = (hand, x) => hand.filter(c => suit(c) === x).length;
   function botBury(hand, T) { // kısa renkleri boşalt; koz, as ve arkalı papaz kalsın
@@ -495,6 +519,12 @@
       if (jack.length && worth >= 1.6) return jack[0];
     }
     return low(hand);
+  }
+  function botSees(st, s) { // kartın gerçekten pişti olma ihtimali düşükse açtır
+    const r = rank(st.pile[0].c), known = [...st.seen, ...st.hands[s]], left = 4 - known.filter(c => rank(c) === r).length;
+    if (left <= 0) return true;
+    const has = Math.min(.95, left * (st.hands[st.claim.s].length + 1) / (52 - known.length)), real = has * .6 / (has * .6 + (1 - has) * .18);
+    return randInt(100) < 12 ? real >= .7 : real < .7; // arada bir tersini yapsın, ezberlenmesin
   }
   function botCard(st, s) {
     const opts = legalFor(st, s), T = st.trump, hand = st.hands[s];
@@ -536,7 +566,7 @@
       const st = this.st;
       if (st.tk !== this.tk) { this.tk = st.tk; this.since = now; }
       const el = now - this.since, wait = waitFor(st);
-      if (st.phase === 'trickEnd') { if (el < 1500) return false; finishTrick(st); return true; }
+      if (st.phase === 'trickEnd') { if (el < (st.take && st.take.kind ? 2800 : 1500)) return false; finishTrick(st); return true; }
       if (st.phase === 'show') { if (el < 3000) return false; takeKitty(st); return true; }
       if (wait) { if (el < wait) return false; deal(st); return true; }
       if (!ACTING.includes(st.phase)) return false;
@@ -557,7 +587,7 @@
   }
 
   root.Engine = {
-    GAMES, CFG_CHOICES, NUMS, MIN_BID, base, handCap, locked, takeKitty, ACTING, suit, rank, next, sideOf, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
+    GAMES, CFG_CHOICES, NUMS, MIN_BID, MOVES, base, handCap, bluff, answer, locked, takeKitty, ACTING, suit, rank, next, sideOf, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
     bid, pickTrump, bury, give, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
   };
 })(typeof self !== 'undefined' ? self : globalThis);
