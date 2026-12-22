@@ -111,8 +111,8 @@
   /* ---- oda ----
      Zarf: tür(1) kime(8) kimden(8) iv(12) şifreli. tür 0: oda anahtarı, 1: iki kişiye özel anahtar. */
   class Room {
-    constructor({ code, name, create, profile, onview, onstatus, onsay, onerr, brokers }) {
-      Object.assign(this, { code, name, create, profile, onview, onstatus, onsay, onerr });
+    constructor({ code, name, create, profile, cfg, onview, onstatus, onsay, onerr, brokers }) {
+      Object.assign(this, { code, name, create, profile, cfg, onview, onstatus, onsay, onerr });
       this.brokers = brokers || BROKERS;
       this.iid = hex(rnd(6)); this.role = 'search'; this.ep = 0; this.host = null; // {cid, iid, pub, ep, at, dep}
       this.st = null; this.v = null; this.seen = {}; this.pubs = {}; this.keys = new Map(); this.ivs = new Set();
@@ -122,21 +122,21 @@
     }
     async start() {
       const base = await crypto.subtle.importKey('raw', enc.encode(this.code), 'PBKDF2', false, ['deriveBits']);
-      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v2') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v3') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
       this.key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
       this.me = await identity(this.profile);
       if (this.dead) return;
-      this.saveKey = 'oda2' + (this.profile || '') + '.' + this.code;
+      this.saveKey = 'oda3' + (this.profile || '') + '.' + this.code;
       const sv = store.get(this.saveKey);
       this.saved = sv && Date.now() - sv.at < 864e5 && sv.st ? sv : null;
       if (!this.create && !this.saved) { // önceki sürümde kurduğu masanın linki: oyun taşınamaz ama aynı kodla yeni masa açılır
-        const k = 'room' + (this.profile || '') + '.' + this.code, old = store.get(k);
+        const k = 'oda2' + (this.profile || '') + '.' + this.code, old = store.get(k);
         if (old) store.del(k);
         if (old && old.st && old.st.owner === this.me.cid && Date.now() - old.at < 864e5) this.create = true;
       }
       const topic = 'eb1/' + hex(bits.slice(32));
       this.links = this.brokers.map(u => new Mqtt(u, topic, m => this.onraw(m), () => this.onlink()));
-      if (this.create) { this.st = E.newRoom(this.me.cid); E.join(this.st, this.me.cid, this.name, this.me.pub); this.ep = 1; this.role = 'host'; this.runHost(); this.wokeAt = -1e9; this.changed(); }
+      if (this.create) { this.st = E.newRoom(this.me.cid, this.cfg); E.join(this.st, this.me.cid, this.name, this.me.pub); this.ep = 1; this.role = 'host'; this.runHost(); this.wokeAt = -1e9; this.changed(); }
       this.lastTick = Date.now();
       this.timer = setInterval(() => this.tick(), 200);
       this.vis = () => this.onvis(); this.hide = () => this.bye(false);
@@ -161,7 +161,7 @@
       })());
       return this.keys.get(pub);
     }
-    send(msg, to) { // to: {cid, pub} ya da yok (herkese)
+    send(msg, to, few) { // to: {cid, pub} ya da yok (herkese); few: ses parçası, birikmesin diye yalnız boş hatlardan
       const text = enc.encode(JSON.stringify(msg));
       this.outq = this.outq.then(async () => {
         const iv = rnd(12), key = to ? await this.pair(to.pub) : this.key;
@@ -170,7 +170,7 @@
         head.set(this.bytes(this.me.cid), 9);
         const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: head }, key, text));
         const out = new Uint8Array(29 + ct.length); out.set(head); out.set(iv, 17); out.set(ct, 29);
-        for (const l of this.links) l.send(out);
+        for (const l of few ? this.links.filter(l => l.up && l.ws && l.ws.bufferedAmount < 8192) : this.links) l.send(out);
       }).catch(() => {});
     }
     bytes(h) { return Uint8Array.from(h.match(/../g), x => parseInt(x, 16)); }
@@ -203,6 +203,7 @@
         if (this.role === 'host') this.hostPing(from, m, now);
       } else if (m.t === 'beacon') { if (from !== this.me.cid) this.seen[from] = { at: now, vis: m.vis, iid: m.i }; this.onbeacon(from, m, now); }
       else if (m.t === 'bye') { const s = this.seen[from]; if (s && s.iid === m.i) { s.at = Math.min(s.at, now - T.offline - 1); this.checkOnline(); } }
+      else if ((m.t === 'vc' || m.t === 'vd') && this.onvoice) this.onvoice(from, m);
       else if (m.t === 'say' && from !== this.me.cid) this.onsay(from, String(m.x).slice(0, 80));
     }
     onbeacon(from, m, now) {
@@ -228,6 +229,7 @@
     onpriv(from, m) {
       const now = Date.now();
       if (m.t === 'act') { if (this.role === 'host') this.hostAct(from, m); }
+      else if (m.t === 'rtc') { if (this.onvoice) this.onvoice(from, m); }
       else if (m.t === 'err') this.onerr(String(m.x).slice(0, 80));
       else if (m.t === 'view') {
         if (this.role === 'host') return;
@@ -418,15 +420,19 @@
 
   /* ---- yalnız botlarla, internetsiz ---- */
   class Solo {
-    constructor({ name, onview }) {
-      this.onview = onview; this.me = { cid: 'me' }; this.st = E.newRoom('me'); E.join(this.st, 'me', name, '');
+    constructor({ name, cfg, onview, profile, resume }) {
+      this.onview = onview; this.me = { cid: 'me' }; this.key = Solo.key(profile);
+      const old = resume && Solo.saved(profile);
+      this.st = old || E.newRoom('me', cfg); E.join(this.st, 'me', name, '');
       this.runner = new E.Runner(this.st, () => true, () => 0);
-      E.act(this.st, 'me', { t: 'start' }, () => true);
+      if (!old) E.act(this.st, 'me', { t: 'start' }, () => true);
     }
+    static key(profile) { return 'solo3' + (profile || ''); }
+    static saved(profile) { const s = store.get(Solo.key(profile)); return s && s.st && s.st.phase !== 'gameEnd' && Date.now() - s.at < 864e5 ? s.st : null; } // sayfa kapanırsa antrenman kaldığı yerden sürer
     start() { this.push(); this.timer = setInterval(() => { if (this.runner.step(Date.now())) this.push(); }, 200); this.onstart && this.onstart(); }
-    push() { this.st.sv++; const v = structuredClone(E.view(this.st, 'me', () => true)); v.left = this.runner.left(Date.now()); v.at = Date.now(); this.v = v; this.onview(v); }
+    push() { this.st.sv++; store.set(this.key, { st: this.st, at: Date.now() }); const v = structuredClone(E.view(this.st, 'me', () => true)); v.left = this.runner.left(Date.now()); v.at = Date.now(); this.v = v; this.onview(v); }
     act(a) { a = { ...a }; if (a.tk === undefined) a.tk = this.v.tk; const e = E.act(this.st, 'me', a, () => true); if (!e) this.push(); return e; }
-    say() {} leave() { this.stop(); } stop() { clearInterval(this.timer); }
+    say() {} leave() { this.stop(); store.del(this.key); } stop() { clearInterval(this.timer); }
   }
 
   root.Net = { Room, Solo, store, newCode, cleanCode, validCode, cleanName, BROKERS, T };

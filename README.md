@@ -1,11 +1,23 @@
 # Eşli batak
 
-Dört kişilik online eşli (ihaleli) batak. Yükleme ve üyelik yok: masayı kur, linki gönder, otur.
+Dört kişilik online eşli (ihaleli) batak. Yükleme ve üyelik yok: masayı kur, linki gönder, otur. Masada sesli konuşulabilir.
 
-- `engine.js`: kurallar, puanlama, bot
+- `engine.js`: kurallar, puanlama, maç (best of 3), bot
 - `net.js`: çok oyunculu bağlantı. Sunucu yok; mesajlar herkese açık MQTT aktarıcılarından (EMQX, HiveMQ, shiftr.io) oda anahtarıyla şifreli geçer. Oyunu oyunculardan birinin cihazı yürütür, bağlantısı koparsa yedeği tutan başka bir cihaz devralır.
+- `voice.js`, `ses.js`: sesli sohbet
 - `app.js`, `style.css`, `index.html`: arayüz
+- `kartlar.webp`: resimli kartlar
 
 Oyunu yürüten ve yedeği tutan cihazlar teknik olarak bütün elleri bilir; arkadaş arası oyun içindir.
 
-Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html` ve `/test/net.html?s=oyun,cokme,kopma` ya da `?s=sekme,yedek,arkaplan`.
+## Ses
+
+Mikrofon yalnız düğmesine basınca açılır. Telefonlar birbirine doğrudan bağlanır (WebRTC, uçtan uca şifreli). Bunun için sese katılanların cihazları birbirinin IP adresini görür; adresi öğrenmek için Google ve Cloudflare'in STUN sunucularına sorulur. Doğrudan bağlantı kurulamazsa ses, oyunun şifreli kanalından telefon kalitesinde gider. Ses hiçbir yere kaydedilmez.
+
+## Kart resimleri
+
+Vale, kız ve papaz resimleri Adrian Kennard'ın [SVG iskambil kartlarından](https://www.me.uk/cards/) (CC0, kamu malı) alındı, renkleri değiştirildi.
+
+## Test
+
+Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html`, `/test/net.html?s=oyun,cokme,kopma` ya da `?s=sekme,yedek,arkaplan`, sahte mikrofonlu Chrome ile `/test/ses.html`.

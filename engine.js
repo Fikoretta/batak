@@ -7,13 +7,15 @@
   const BOT_NAMES = ['Bot Cem', 'Bot Ece', 'Bot Can', 'Bot Su'];
   const CFG_CHOICES = {
     min: [5, 6, 7, 8],          // en düşük ihale
-    target: [21, 31, 51, 101],  // oyun bu puanda biter
-    lock: [1, 0],               // 1: koz çakılmadan koz çıkılmaz
+    target: [21, 31, 51, 61, 81, 101], // bir parti bu puanda biter
+    bo: [3, 1],                 // 3: iki parti alan kazanır (best of 3), 1: tek parti
+    extra: [20, 0],             // partiler 1-1 olursa son parti bu kadar uzun oynanır (61 -> 81)
+    lock: [0, 1],               // 1: koz çakılmadan koz çıkılmaz
     def: [2, 1, 0],             // rakip takım bu kadar el alamazsa batar
     open: [1, 2, 0],            // kozcunun ortağı elini açar, onun yerine de kozcu oynar: 1 koz seçilince, 2 kozdan önce, 0 açılmaz
     time: [0, 30, 60]           // hamle süresi (sn), 0: sınırsız
   };
-  const DEFAULT_CFG = { min: 8, target: 51, lock: 1, def: 2, open: 1, time: 0 };
+  const DEFAULT_CFG = { min: 8, target: 61, bo: 3, extra: 20, lock: 0, def: 2, open: 1, time: 0 };
 
   const suit = c => Math.floor(c / 13);
   const rank = c => c % 13;
@@ -32,13 +34,18 @@
     return d;
   }
 
-  function newRoom(owner) {
+  function newRoom(owner, want) { // want: önceki masadan hatırlanan ayarlar
+    const cfg = { ...DEFAULT_CFG };
+    for (const k in CFG_CHOICES) if (want && CFG_CHOICES[k].includes(want[k])) cfg[k] = want[k];
     return {
-      sv: 1, tk: 1, phase: 'lobby', owner, cfg: { ...DEFAULT_CFG },
+      sv: 1, tk: 1, phase: 'lobby', owner, cfg,
       members: {}, acks: {}, players: [null, null, null, null],
-      dealer: -1, score: [0, 0], history: [], winner: -1
+      dealer: -1, score: [0, 0], history: [], parts: [0, 0], partLog: [], winner: -1
     };
   }
+
+  // Bu partinin bitiş puanı.
+  const goal = st => st.cfg.target + (st.cfg.bo === 3 && st.parts[0] === 1 && st.parts[1] === 1 ? st.cfg.extra : 0);
 
   function bidStart(st) { return next(st.dealer); }
 
@@ -51,6 +58,7 @@
   const actor = st => st.phase === 'play' && st.turn === openSeat(st) ? st.declarer : st.turn;
 
   function deal(st) {
+    if (st.phase === 'partEnd') { st.score = [0, 0]; st.history = []; }
     st.dealer = st.dealer < 0 ? randInt(4) : next(st.dealer);
     const d = shuffled();
     st.hands = [0, 1, 2, 3].map(i => d.slice(i * 13, i * 13 + 13).sort((a, b) => a - b));
@@ -148,8 +156,11 @@
     st.result = r; st.history.push({ s: st.declarer, n: st.high.n, trump: st.trump, tricks: r.tricks, delta: r.delta });
     st.ready = [];
     const [a, b] = st.score, max = Math.max(a, b);
-    if (max >= st.cfg.target && a !== b) { st.phase = 'gameEnd'; st.winner = a > b ? 0 : 1; }
-    else st.phase = 'handEnd';
+    if (max >= goal(st) && a !== b) { // parti bitti
+      const w = a > b ? 0 : 1;
+      st.partLog.push({ score: [a, b], w, goal: goal(st) }); st.parts[w]++; st.winner = w;
+      st.phase = st.parts[w] >= (st.cfg.bo === 3 ? 2 : 1) ? 'gameEnd' : 'partEnd';
+    } else st.phase = 'handEnd';
   }
 
   function scoreHand(n, declarer, tricks, def) {
@@ -228,10 +239,11 @@
         if (inGame(st)) return;
         if (!isAdmin(st, cid, online)) return 'Oyunu odayı kuran başlatır';
         st.players = st.players.map((p, i) => p && (p.bot || online(p.cid)) ? p : botAt(i));
-        st.score = [0, 0]; st.history = []; st.winner = -1; st.dealer = -1;
+        st.score = [0, 0]; st.history = []; st.parts = [0, 0]; st.partLog = []; st.winner = -1; st.dealer = -1;
         deal(st);
         return;
       case 'lobby':
+        if (!inGame(st)) return; // iki kişi aynı anda bastı
         if (st.phase !== 'gameEnd' && !isAdmin(st, cid, online)) return 'Bunu odayı kuran yapabilir';
         if (s < 0 && !isAdmin(st, cid, online)) return 'Bunu oyuncular yapabilir';
         st.phase = 'lobby'; st.tk++;
@@ -244,7 +256,7 @@
       case 'trump': return pickTrump(st, s, a.s);
       case 'play': return play(st, s, a.c);
       case 'next':
-        if (st.phase !== 'handEnd') return 'stale';
+        if (st.phase !== 'handEnd' && st.phase !== 'partEnd') return 'stale';
         if (!st.ready.includes(s)) st.ready.push(s);
         return;
     }
@@ -260,8 +272,8 @@
       players: st.players.map((p, i) => p && {
         cid: p.cid, name: p.name, bot: p.bot, on: p.bot || online(p.cid), n: g && st.hands ? st.hands[i].length : 0
       }),
-      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => st.members[c].name),
-      score: st.score, history: st.history, winner: st.winner, ack: st.acks[cid] || 0
+      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => ({ cid: c, name: st.members[c].name })),
+      score: st.score, history: st.history, parts: st.parts, partLog: st.partLog, goal: goal(st), winner: st.winner, ack: st.acks[cid] || 0
     };
     if (g) Object.assign(v, {
       dealer: st.dealer, turn: st.turn, bids: st.bids, high: st.high, forced: st.forced, trump: st.trump,
@@ -346,7 +358,7 @@
       if (st.tk !== this.tk) { this.tk = st.tk; this.since = now; }
       const el = now - this.since;
       if (st.phase === 'trickEnd') { if (el < 1500) return false; finishTrick(st); return true; }
-      if (st.phase === 'handEnd') {
+      if (st.phase === 'handEnd' || st.phase === 'partEnd') {
         const wait = st.players.some((p, i) => p && !p.bot && this.online(p.cid) && !st.ready.includes(i));
         if (wait && el < 45000) return false;
         if (!wait && el < 1200) return false;
@@ -371,7 +383,7 @@
   }
 
   root.Engine = {
-    CFG_CHOICES, DEFAULT_CFG, suit, rank, next, team, newRoom, deal, legal, legalFor, trickWinner, scoreHand,
+    CFG_CHOICES, DEFAULT_CFG, suit, rank, next, team, newRoom, deal, goal, legal, legalFor, trickWinner, scoreHand,
     bid, pickTrump, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
   };
 })(typeof self !== 'undefined' ? self : globalThis);
