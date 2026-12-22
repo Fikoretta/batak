@@ -1,5 +1,7 @@
 /* Arayüz: giriş, oda, masa. Oyunun kuralları engine.js'te, bağlantı net.js'te. */
-{
+// Bilgisayardaki dosyadan açılan masanın linki kimsede açılmaz, paylaşmak Chrome'u da çökertir: yayındaki adrese geç.
+if (location.protocol === 'file:') location.replace('https://fikoretta.github.io/batak/');
+else {
   'use strict';
   const E = Engine, { Room, Solo, store, newCode, cleanCode, validCode, cleanName } = Net;
   const $ = id => document.getElementById(id);
@@ -89,7 +91,7 @@
   /* ---- gelen durum ---- */
   function onview(v) {
     prev = V; V = v;
-    if (!prev || prev.tk !== v.tk) { sent = -1; if (sel >= 0 && !v.hand?.includes(sel)) sel = -1; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v); }
+    if (!prev || prev.tk !== v.tk) { sent = sel = -1; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v); }
     if (sheet && ['hand', 'end'].includes(sheet) && !['handEnd', 'gameEnd'].includes(v.phase)) sheet = null;
     if (prev && prev.phase !== v.phase) { if (v.phase === 'handEnd') sheet = 'hand'; if (v.phase === 'gameEnd') sheet = 'end'; }
     else if (!prev && v.phase === 'handEnd') sheet = 'hand'; else if (!prev && v.phase === 'gameEnd') sheet = 'end';
@@ -98,7 +100,7 @@
   function feel(p, v) {
     if (v.phase === 'lobby') return;
     if (p && p.trick && v.trick.length > p.trick.length) beep(240, .06, .16);
-    if (v.turn === v.you && ['bid', 'trump', 'play'].includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
+    if (v.actor === v.you && ['bid', 'trump', 'play'].includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
     if (p && p.phase !== v.phase && (v.phase === 'handEnd' || v.phase === 'gameEnd')) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
   }
   function onstatus(s) { status = s; banner(); }
@@ -151,12 +153,13 @@
     put('lstart', A ? `<button class="us" style="width:100%" data-do="start" ${V.you < 0 ? 'disabled' : ''}>${empty ? `Oyunu başlat (${empty} koltuğa bot oturur)` : 'Oyunu başlat'}</button>`
       : `<p>${people < 4 ? 'Arkadaşlar bekleniyor.' : 'Masa tamam.'} Oyunu masayı kuran başlatacak.</p>`);
     const o = (k, t, names) => `<div class="opt"><span>${t}</span><div class="seg" role="group" aria-label="${t}">${E.CFG_CHOICES[k].map((v, i) => `<button data-do="cfg" data-k="${k}" data-n="${v}" aria-pressed="${V.cfg[k] === v}" ${A ? '' : 'disabled'}>${names ? names[i] : v}</button>`).join('')}</div></div>`;
-    put('opts', o('min', 'En düşük ihale') + o('target', 'Oyun kaçta biter') + o('lock', 'Koz çakılmadan koz çıkılmaz', ['Evet', 'Hayır']) + o('def', 'Rakip en az kaç el almalı', ['2', '1', 'Yok']) + o('time', 'Hamle süresi', ['Yok', '30 sn', '60 sn']));
+    put('opts', o('min', 'En düşük ihale') + o('target', 'Oyun kaçta biter') + o('lock', 'Koz çakılmadan koz çıkılmaz', ['Evet', 'Hayır']) + o('def', 'Rakip en az kaç el almalı', ['2', '1', 'Yok']) + o('time', 'Hamle süresi', ['Yok', '30 sn', '60 sn'])
+      + o('open', 'Kozcunun ortağı elini açar', ['Koz seçilince', 'Kozdan önce', 'Açmaz']).replace('"opt"', '"opt long"'));
   }
 
   function table() {
     show('table', `<div class="table"><div class="bar"><button class="score" id="score" data-do="score" aria-label="Skor tablosu"></button><div class="deal" id="deal"></div>
-      <button class="icon" data-do="say" aria-label="Laf at"><svg viewBox="0 0 24 24" width="24" height="24" style="vertical-align:-6px"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 5v-5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button><button class="icon" data-do="menu" aria-label="Menü">≡</button></div>
+      <button class="icon" data-do="say" aria-label="Laf at"><svg viewBox="0 0 24 24" width="24" height="24" style="vertical-align:-6px"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 5v-5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button><button class="icon" data-do="menu" aria-label="Menü">≡</button></div><div id="open"></div>
       <div class="felt">${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div><div id="t${p}" class="slot"></div>`).join('')}<div id="mid"></div></div><div class="hand" id="hand"></div></div>`);
     const [u, o] = order();
     put('score', [[u, 'us'], [o, 'them']].map(([t, c]) => `<span class="${c}">${V.you >= 0 ? label(t) : t + 1 + '. takım'}<b>${sgn(V.score[t])}</b></span>`).join(''));
@@ -169,45 +172,64 @@
       el.className = `plate p${p} ${tm(s)} ${active ? 'turn' : ''} ${x.on ? '' : 'off'}`;
       let tag = '';
       if (V.phase === 'bid' && V.bids[s] !== null) tag = V.bids[s] === 0 ? '<div class="tag pas">Pas</div>' : `<div class="tag">${V.bids[s]}</div>`;
-      const info = !x.on ? 'bağlantı yok' : V.phase === 'bid' ? (s === V.dealer ? 'dağıttı' : '&nbsp;') : `${V.won[s]} el`;
+      const info = !x.on ? 'bağlantı yok' : V.phase === 'bid' ? (s === V.dealer ? 'dağıttı' : '&nbsp;') : `${V.won[s]} el${s === V.open ? ', açık' : ''}`;
       const sit = V.you < 0 && (x.bot || !x.on) ? `<button data-do="sit" data-n="${s}">Otur</button>` : '';
       put('p' + p, `<div class="name"><b>${esc(x.name)}</b>${info}${active && dead.ms ? `<i data-tk="${dead.tk}" style="animation-duration:${dead.ms}ms!important"></i>` : ''}</div>${tag}${sit}${says[s] ? `<div class="say">${esc(says[s].t)}</div>` : ''}`);
       const bar = el.querySelector('.name i'); if (bar && !bar.style.animationDelay) bar.style.animationDelay = (dead.at - Date.now()) + 'ms';
       const c = show4.find(t => t.s === s);
       put('t' + p, c ? card(c.c, wOf === s ? 'win ' + tm(s) : '') : '');
     }
-    middle(); hand();
+    openHand(); middle(); hand();
+  }
+
+  // Kozcunun ortağının yere açtığı el: herkes görür, kartlarını kozcu oynar.
+  function openHand() {
+    const s = V.open, on = s >= 0 && s !== V.you && V.openHand.length > 0, el = $('open');
+    let cap = '';
+    if (s >= 0) {
+      const mine = V.actor === V.you && V.turn === s, k = esc(V.players[V.declarer].name), n = esc(V.players[s].name);
+      cap = s === V.you ? `Elin açık, kartlarını ${k} oynuyor` : V.you === V.declarer ? mine ? 'Ortağının eli: sıra burada, kart seç' : 'Ortağının eli' : `${n} elini açtı, ${k} oynuyor`;
+    }
+    $('app').firstElementChild.classList.toggle('op', on);
+    el.className = s >= 0 ? `${tm(s)} ${V.turn === s && V.phase === 'play' ? 'turn' : ''}` : '';
+    put('open', s >= 0 ? `<p>${cap}</p>${on ? `<div class="lines">${lines(V.openHand, s)}</div>` : ''}` : '');
   }
 
   function middle() {
     const mine = V.turn === V.you && V.you >= 0; let h = '';
     if (V.phase === 'bid' && mine) {
-      const f = V.high ? V.high.n + 1 : V.cfg.min, said = [1, 2, 3].map(i => (V.you + i) % 4).filter(s => V.bids[s] !== null).map(s => `${s % 2 === V.you % 2 ? 'Ortağın' : esc(V.players[s].name)}: ${V.bids[s] || 'Pas'}`).join(' · ');
+      const f = V.high ? V.high.n + 1 : V.cfg.min, said = [1, 2, 3].map(i => (V.you + i) % 4).filter(s => V.bids[s] !== null).map(s => `${s % 2 === V.you % 2 ? 'Ortağın' : esc(V.players[s].name)}: ${V.bids[s] || 'Pas'}`).join(' · ')
+        || (V.you === E.next(V.dealer) ? `İlk söz sende. Kimse girmezse ${V.cfg.min - 1} ile sana kalır.` : '');
       const n = []; for (let i = f; i <= 13; i++) n.push(`<button data-do="bid" data-n="${i}">${i}</button>`);
       h = `<div class="ask"><h2>Kaç el alırız?</h2>${said ? `<p class="note">${said}</p>` : ''}<div class="nums" style="grid-template-columns:repeat(${n.length === 6 ? 3 : Math.min(5, n.length)},minmax(0,1fr))">${n.join('')}</div><button data-do="bid" data-n="0">Pas</button></div>`;
     } else if (V.phase === 'trump' && mine) {
       h = `<div class="ask"><h2>Koz ne olsun?</h2><p class="note">${V.forced ? `Herkes pas dedi, ${V.high.n} ile sana kaldı` : `İhale ${V.high.n} ile sende`}</p><div class="suits">${[0, 1, 2, 3].map(s => `<button data-do="trump" data-n="${s}" aria-label="${SUIT[s]}">${ico(s)}</button>`).join('')}</div></div>`;
     } else if (V.phase === 'bid') h = `<div class="tell">${esc(V.players[V.turn].name)} düşünüyor</div>`;
     else if (V.phase === 'trump') h = `<div class="tell">${esc(V.players[V.turn].name)} koz seçiyor</div>`;
-    else if (V.phase === 'play' && !V.trick.length) h = `<div class="tell">${mine ? 'Sıra sende, kart çık' : esc(V.players[V.turn].name) + ' çıkıyor'}</div>`;
+    else if (V.phase === 'play' && !V.trick.length) h = `<div class="tell">${V.actor === V.you ? mine ? 'Sıra sende, kart çık' : 'Ortağının elinden kart çık' : esc(V.players[V.actor].name) + (V.turn === V.open ? V.open === V.you ? ' senin elinden çıkıyor' : ' ortağının elinden çıkıyor' : ' çıkıyor')}</div>`;
     put('mid', h);
   }
 
   function hand() {
     if (V.you < 0) return put('hand', '<p class="note" style="padding:14px;text-align:center">Masayı izliyorsun. Bot oturan ya da bağlantısı kopan bir koltuğa oturabilirsin.</p>');
-    const T = V.trump, ord = T < 0 ? [0, 1, 2, 3] : [T, ...(T % 2 ? [0, 1, 2, 3] : [1, 0, 3, 2]).filter(s => s !== T)];
-    const cards = V.hand.slice().sort((a, b) => ord.indexOf(E.suit(a)) - ord.indexOf(E.suit(b)) || b - a);
-    const wide = innerWidth > 640 || innerWidth > innerHeight, half = !wide && cards.length > 7 ? Math.ceil(cards.length / 2) : cards.length;
-    const mine = V.phase === 'play' && V.turn === V.you;
-    const one = c => { const ok = V.legal.includes(c); return `<button class="hold ${mine ? ok ? 'yes' : 'no' : ''} ${c === sent ? 'sent' : c === sel ? 'up' : ''}" data-do="card" data-n="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}>${card(c)}</button>`; };
-    put('hand', [cards.slice(0, half), cards.slice(half)].filter(l => l.length).map(l => `<div class="line">${l.map(one).join('')}</div>`).join(''));
+    put('hand', lines(V.hand, V.you));
   }
+  function lines(list, seat) { // bir elin kart sıraları; seat: elin sahibi
+    const T = V.trump, ord = T < 0 ? [0, 1, 2, 3] : [T, ...(T % 2 ? [0, 1, 2, 3] : [1, 0, 3, 2]).filter(s => s !== T)];
+    const cards = list.slice().sort((a, b) => ord.indexOf(E.suit(a)) - ord.indexOf(E.suit(b)) || b - a);
+    const wide = innerWidth > 640 || innerWidth > innerHeight, half = !wide && cards.length > 7 ? Math.ceil(cards.length / 2) : cards.length;
+    const mine = V.phase === 'play' && V.actor === V.you && V.turn === seat, pick = V.you >= 0 && (seat === V.you || V.you === V.declarer);
+    const one = c => { const ok = mine && V.legal.includes(c); if (!pick) return `<div class="hold" role="img" aria-label="${cname(c)}">${card(c)}</div>`; return `<button class="hold ${mine ? ok ? 'yes' : 'no' : ''} ${c === sent ? 'sent' : c === sel ? 'up' : ''}" data-do="card" data-n="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}>${card(c)}</button>`; };
+    return [cards.slice(0, half), cards.slice(half)].filter(l => l.length).map(l => `<div class="line">${l.map(one).join('')}</div>`).join('');
+  }
+
+  const hands = () => { openHand(); hand(); };
 
   function why(c) { // oynanamayan karta dokunana neden
     if (!V.trick.length) return 'Koz çakılmadan koz çıkılmaz';
-    const led = E.suit(V.trick[0].c), has = V.hand.some(x => E.suit(x) === led);
+    const led = E.suit(V.trick[0].c), has = (V.turn === V.open ? V.openHand : V.hand).some(x => E.suit(x) === led);
     if (has && E.suit(c) !== led) return `${SUIT[led]} var, ${SUIT[led].toLocaleLowerCase('tr')} oynamalısın`;
-    if (!has && E.suit(c) !== V.trump) return 'Bu renk sende yok, koz oynamalısın';
+    if (!has && E.suit(c) !== V.trump) return 'Bu renk yok, koz oynamalısın';
     return 'Büyütmen gerekiyor';
   }
 
@@ -247,8 +269,9 @@
     const c = V ? V.cfg : E.DEFAULT_CFG;
     return `<h2>Kurallar</h2><ul>
       <li>Karşılıklı oturanlar ortaktır, elleri birlikte sayılır. Sıra sağa doğru döner.</li>
-      <li>İhale en az ${c.min}. Her söz öncekinden büyük olmalı; pas diyen o el bir daha konuşamaz. İhaleyi alan kozu seçer ve ilk kartı çıkar.</li>
-      <li>Herkes pas derse ihale, ilk konuşana ${c.min - 1} ile kalır.</li>
+      <li>İhale en az ${c.min}. Her söz öncekinden büyük olmalı; pas diyen o el bir daha konuşamaz. İhaleyi alan kozcudur: kozu seçer ve ilk kartı çıkar.</li>
+      <li>İlk sözü dağıtanın yanındaki söyler. Pas der ve kimse ele girmezse ihale ${c.min - 1} ile ona kalır; biri girerse yeniden konuşabilir.</li>
+      ${c.open ? `<li>${c.open === 2 ? 'İhale bitince, koz seçilmeden' : 'Koz seçilince'} kozcunun ortağı elini yere açar. O elin kartlarını da sırası gelince kozcu oynar.</li>` : ''}
       <li>Çıkılan renge uymak ve elindeyse büyütmek zorunludur; ortağının kartı da geçilir. El kozla çakıldıysa renkte büyütmek gerekmez.</li>
       <li>O renk yoksa koz çakılır; önceki kozu geçebiliyorsan geçersin. Koz da yoksa istediğini atarsın.</li>
       <li>${c.lock ? 'Bir el kozla çakılmadan koz çıkılmaz (elinde yalnız koz varsa çıkabilirsin).' : 'Koz istenen zaman çıkılabilir.'}</li>
@@ -266,12 +289,15 @@
     try { await navigator.clipboard.writeText(url); toast('Link kopyalandı'); } catch { toast(url); }
   }
   function tapCard(c) {
-    if (V.phase !== 'play' || V.turn !== V.you || sent >= 0) return;
+    if (V.phase !== 'play' || sent >= 0) return;
+    if (V.open >= 0 && V.open === V.you) return toast('Elin açık, kartlarını ortağın oynuyor');
+    if (V.actor !== V.you) return;
+    if (!(V.turn === V.you ? V.hand : V.openHand).includes(c)) return toast(V.turn === V.you ? 'Sıra sende, kendi elinden oyna' : 'Sıra ortağının elinde, yukarıdaki kartlardan oyna');
     if (!V.legal.includes(c)) return toast(why(c));
-    if (pref.tap2 && sel !== c) { sel = c; return hand(); }
-    sel = -1; sent = c; hand();
+    if (pref.tap2 && sel !== c) { sel = c; return hands(); }
+    sel = -1; sent = c; hands();
     const e = room.act({ t: 'play', c, tk: V.tk });
-    if (e) { sent = -1; hand(); if (e !== 'stale') toast(e); }
+    if (e) { sent = -1; hands(); if (e !== 'stale') toast(e); }
   }
   const setSheet = s => { sheet = s; drawSheet(); };
   const say = t => { t = cleanSay(t); setSheet(null); if (!t || !room) return; room.say(t); if (V.you >= 0) { if (solo) return; onsay(V.players[V.you].cid, t); } };
@@ -298,7 +324,7 @@
   });
   document.addEventListener('submit', e => { if (e.target.id === 'sayf') { e.preventDefault(); say($('sayt').value); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) DO.close(); });
-  addEventListener('resize', () => { if (V && screen === 'table') hand(); });
+  addEventListener('resize', () => { if (V && screen === 'table') hands(); });
   addEventListener('hashchange', () => { const c = cleanCode(location.hash.slice(1)); if (validCode(c) && (!room || room.code !== c)) location.reload(); });
 
   /* ---- açılış ---- */

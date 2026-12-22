@@ -122,13 +122,18 @@
     }
     async start() {
       const base = await crypto.subtle.importKey('raw', enc.encode(this.code), 'PBKDF2', false, ['deriveBits']);
-      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v1'), iterations: 150000 }, base, 384));
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v2') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
       this.key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
       this.me = await identity(this.profile);
       if (this.dead) return;
-      this.saveKey = 'room' + (this.profile || '') + '.' + this.code;
+      this.saveKey = 'oda2' + (this.profile || '') + '.' + this.code;
       const sv = store.get(this.saveKey);
       this.saved = sv && Date.now() - sv.at < 864e5 && sv.st ? sv : null;
+      if (!this.create && !this.saved) { // önceki sürümde kurduğu masanın linki: oyun taşınamaz ama aynı kodla yeni masa açılır
+        const k = 'room' + (this.profile || '') + '.' + this.code, old = store.get(k);
+        if (old) store.del(k);
+        if (old && old.st && old.st.owner === this.me.cid && Date.now() - old.at < 864e5) this.create = true;
+      }
       const topic = 'eb1/' + hex(bits.slice(32));
       this.links = this.brokers.map(u => new Mqtt(u, topic, m => this.onraw(m), () => this.onlink()));
       if (this.create) { this.st = E.newRoom(this.me.cid); E.join(this.st, this.me.cid, this.name, this.me.pub); this.ep = 1; this.role = 'host'; this.runHost(); this.wokeAt = -1e9; this.changed(); }

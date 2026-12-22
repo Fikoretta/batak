@@ -10,14 +10,16 @@
     target: [21, 31, 51, 101],  // oyun bu puanda biter
     lock: [1, 0],               // 1: koz çakılmadan koz çıkılmaz
     def: [2, 1, 0],             // rakip takım bu kadar el alamazsa batar
+    open: [1, 2, 0],            // kozcunun ortağı elini açar, onun yerine de kozcu oynar: 1 koz seçilince, 2 kozdan önce, 0 açılmaz
     time: [0, 30, 60]           // hamle süresi (sn), 0: sınırsız
   };
-  const DEFAULT_CFG = { min: 8, target: 51, lock: 1, def: 2, time: 0 };
+  const DEFAULT_CFG = { min: 8, target: 51, lock: 1, def: 2, open: 1, time: 0 };
 
   const suit = c => Math.floor(c / 13);
   const rank = c => c % 13;
   const next = s => (s + 1) % 4;
   const team = s => s % 2;
+  const mate = s => (s + 2) % 4;
 
   function randInt(n) { // yansız rastgele tam sayı
     const lim = Math.floor(0x100000000 / n) * n, a = new Uint32Array(1);
@@ -40,11 +42,20 @@
 
   function bidStart(st) { return next(st.dealer); }
 
+  // Eli yere açılan koltuk (kozcunun ortağı), yoksa -1.
+  function openSeat(st) {
+    const on = st.phase === 'play' || st.phase === 'trickEnd' ? st.cfg.open > 0 : st.phase === 'trump' && st.cfg.open === 2;
+    return on ? mate(st.declarer) : -1;
+  }
+  // Sıradaki hamleyi yapacak koltuk: açık elin kartlarını kozcu oynar.
+  const actor = st => st.phase === 'play' && st.turn === openSeat(st) ? st.declarer : st.turn;
+
   function deal(st) {
     st.dealer = st.dealer < 0 ? randInt(4) : next(st.dealer);
     const d = shuffled();
     st.hands = [0, 1, 2, 3].map(i => d.slice(i * 13, i * 13 + 13).sort((a, b) => a - b));
     st.bids = [null, null, null, null];
+    st.out = [];                // ihaleden kesin çekilenler
     st.high = null; st.forced = false;
     st.trump = -1; st.declarer = -1;
     st.trick = []; st.last = null; st.seen = [];
@@ -89,21 +100,22 @@
 
   function bid(st, s, n) {
     if (st.phase !== 'bid' || st.turn !== s) return 'Sıra sende değil';
-    if (n === 0) st.bids[s] = 0;
-    else {
+    if (n === 0) {
+      st.bids[s] = 0;
+      if (st.high || s !== bidStart(st)) st.out.push(s); // ilk konuşanın ilk pası kesin değil: biri ele girerse yeniden konuşur
+    } else {
       const floor = st.high ? st.high.n + 1 : st.cfg.min;
       if (!Number.isInteger(n) || n < floor || n > 13) return 'Geçersiz ihale';
       st.bids[s] = n; st.high = { s, n };
     }
     st.tk++;
     if (n === 13) { endAuction(st); return; }
-    const active = [0, 1, 2, 3].filter(i => st.bids[i] !== 0);
-    if (!active.length) { // herkes pas: ilk konuşan, en düşük ihalenin bir eksiğine oynar
+    if (!st.high && st.bids.every(b => b === 0)) { // herkes pas: ilk konuşan, en düşük ihalenin bir eksiğine oynar
       st.high = { s: bidStart(st), n: st.cfg.min - 1 }; st.forced = true;
       endAuction(st); return;
     }
-    if (active.length === 1 && st.high && active[0] === st.high.s) { endAuction(st); return; }
-    do st.turn = next(st.turn); while (st.bids[st.turn] === 0);
+    if (st.out.length === 3) { endAuction(st); return; }
+    do st.turn = next(st.turn); while (st.out.includes(st.turn));
   }
 
   function pickTrump(st, s, t) {
@@ -112,9 +124,10 @@
     st.trump = t; st.phase = 'play'; st.turn = s; st.tk++;
   }
 
-  function play(st, s, c) {
-    if (st.phase !== 'play' || st.turn !== s) return 'Sıra sende değil';
-    if (!st.hands[s].includes(c)) return 'Bu kart sende yok';
+  function play(st, by, c) { // by: hamleyi yapan; kart, sırası gelen koltuğun elinden çıkar
+    if (st.phase !== 'play' || actor(st) !== by) return 'Sıra sende değil';
+    const s = st.turn;
+    if (!st.hands[s].includes(c)) return 'Bu kart bu elde yok';
     if (!legalFor(st, s).includes(c)) return 'Bu kart şu an oynanamaz';
     st.hands[s] = st.hands[s].filter(x => x !== c);
     st.trick.push({ s, c }); st.seen.push(c);
@@ -255,12 +268,13 @@
       declarer: st.declarer, trick: st.trick, last: st.last, won: st.won, broken: st.broken,
       ready: st.ready, result: st.result,
       hand: you >= 0 ? st.hands[you] : [],
-      legal: you >= 0 && st.phase === 'play' && st.turn === you ? legalFor(st, you) : []
+      actor: actor(st), open: openSeat(st), openHand: openSeat(st) >= 0 ? st.hands[openSeat(st)] : [],
+      legal: you >= 0 && st.phase === 'play' && actor(st) === you ? legalFor(st, st.turn) : [] // sıradaki elden oynanabilenler
     });
     return v;
   }
 
-  /* ---- bot: yalnızca kendi eline ve açık bilgilere bakar ---- */
+  /* ---- bot: yalnızca kendi eline ve masada açık olana bakar ---- */
   function suitPower(hand, trump) {
     let p = 0;
     for (let s = 0; s < 4; s++) {
@@ -276,9 +290,9 @@
     }
     return p;
   }
-  function bestTrump(hand) {
+  function bestTrump(...hands) {
     let b = 0, bp = -1;
-    for (let s = 0; s < 4; s++) { const p = suitPower(hand, s) + hand.filter(c => suit(c) === s).length * .01; if (p > bp) { bp = p; b = s; } }
+    for (let s = 0; s < 4; s++) { const p = hands.reduce((a, h) => a + suitPower(h, s) + h.filter(c => suit(c) === s).length * .01, 0); if (p > bp) { bp = p; b = s; } }
     return { s: b, p: bp };
   }
   function botAction(st, s) {
@@ -288,7 +302,7 @@
       const partner = st.high && st.high.s === next(next(s));
       return { t: 'bid', n: want <= 13 && est >= want + (partner ? 1 : 0) ? want : 0 };
     }
-    if (st.phase === 'trump') return { t: 'trump', s: bestTrump(hand).s };
+    if (st.phase === 'trump') return { t: 'trump', s: (openSeat(st) >= 0 ? bestTrump(hand, st.hands[openSeat(st)]) : bestTrump(hand)).s };
     return { t: 'play', c: botCard(st, s) };
   }
   function botCard(st, s) {
@@ -296,16 +310,20 @@
     if (opts.length === 1) return opts[0];
     const low = a => a.reduce((x, y) => rank(y) < rank(x) ? y : x);
     const cnt = x => hand.filter(c => suit(c) === x).length;
-    const gone = new Set([...st.seen, ...hand]);
+    // el açıksa kozcu kendi elini de ortağınınkini de bilir: ikisi birden rakipten düşülür
+    const other = openSeat(st) >= 0 && team(s) === team(st.declarer) ? st.hands[mate(s)] : [];
+    const gone = new Set([...st.seen, ...hand, ...other]);
     const master = c => { for (let r = rank(c) + 1; r < 13; r++) if (!gone.has(suit(c) * 13 + r)) return false; return true; };
     if (!st.trick.length) {
       const mine = team(s) === team(st.declarer);
-      const trumpsOut = 13 - st.seen.filter(c => suit(c) === T).length - cnt(T);
+      const trumpsOut = 13 - [...gone].filter(c => suit(c) === T).length;
       const mt = opts.filter(c => suit(c) === T && master(c));
       if (mine && trumpsOut > 0 && mt.length) return mt[0];
       const ms = opts.filter(c => suit(c) !== T && master(c));
       if (ms.length) return ms.reduce((x, y) => cnt(suit(y)) < cnt(suit(x)) ? y : x); // kısa renkten
       const side = opts.filter(c => suit(c) !== T);
+      const give = side.filter(c => other.some(o => suit(o) === suit(c) && master(o))); // ortağın sağlam kartına küçük çık
+      if (give.length) return low(give);
       if (side.length) { const m = Math.min(...side.map(c => cnt(suit(c)))); return low(side.filter(c => cnt(suit(c)) === m)); }
       return low(opts);
     }
@@ -335,7 +353,7 @@
         deal(st); return true;
       }
       if (!['bid', 'trump', 'play'].includes(st.phase)) return false;
-      const p = st.players[st.turn];
+      const p = st.players[actor(st)];
       if (p.bot) { if (el < (st.phase === 'play' ? 800 : 1100)) return false; }
       else if (!this.online(p.cid)) { if (el < 1000 || now - this.offlineSince(p.cid) < 30000) return false; }
       else if (!st.cfg.time || el < st.cfg.time * 1000) return false;
@@ -343,17 +361,17 @@
     }
     auto() {
       const st = this.st, a = botAction(st, st.turn), s = st.turn;
-      if (a.t === 'bid') bid(st, s, a.n); else if (a.t === 'trump') pickTrump(st, s, a.s); else play(st, s, a.c);
+      if (a.t === 'bid') bid(st, s, a.n); else if (a.t === 'trump') pickTrump(st, s, a.s); else play(st, actor(st), a.c);
     }
     left(now) { // hamle süresi varsa kalan ms
       const st = this.st;
-      if (!st.cfg.time || !['bid', 'trump', 'play'].includes(st.phase) || st.players[st.turn].bot) return 0;
+      if (!st.cfg.time || !['bid', 'trump', 'play'].includes(st.phase) || st.players[actor(st)].bot) return 0;
       return Math.max(1, st.cfg.time * 1000 - (st.tk === this.tk ? now - this.since : 0));
     }
   }
 
   root.Engine = {
     CFG_CHOICES, DEFAULT_CFG, suit, rank, next, team, newRoom, deal, legal, legalFor, trickWinner, scoreHand,
-    bid, pickTrump, play, finishTrick, join, act, view, seatOf, botAction, Runner, shuffled
+    bid, pickTrump, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
   };
 })(typeof self !== 'undefined' ? self : globalThis);
