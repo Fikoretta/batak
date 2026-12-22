@@ -1,8 +1,8 @@
-# Eşli batak
+# Batak masası
 
-Dört kişilik online eşli (ihaleli) batak. Yükleme ve üyelik yok: masayı kur, linki gönder, otur. Masada sesli konuşulabilir.
+Arkadaşlarla online eşli batak, üçlü gömmeli batak, 3-5-8 ve pişti. Yükleme ve üyelik yok: masayı kur, linki gönder, otur. Masada sesli konuşulabilir.
 
-- `engine.js`: kurallar, puanlama, maç (best of 3), bot
+- `engine.js`: dört oyunun kuralları, puanlama, maç (best of 3), bot
 - `net.js`: çok oyunculu bağlantı. Sunucu yok; mesajlar herkese açık MQTT aktarıcılarından (EMQX, HiveMQ, shiftr.io) oda anahtarıyla şifreli geçer. Oyunu oyunculardan birinin cihazı yürütür, bağlantısı koparsa yedeği tutan başka bir cihaz devralır.
 - `voice.js`, `ses.js`: sesli sohbet
 - `app.js`, `style.css`, `index.html`: arayüz
@@ -20,4 +20,4 @@ Vale, kız ve papaz resimleri Adrian Kennard'ın [SVG iskambil kartlarından](ht
 
 ## Test
 
-Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html`, `/test/net.html?s=oyun,cokme,kopma` ya da `?s=sekme,yedek,arkaplan`, sahte mikrofonlu Chrome ile `/test/ses.html`.
+Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html`, `/test/net.html?s=oyun,sekme` (öbür senaryolar: `cokme,yedek`, `kopma,arkaplan`, `takas`, `gomme`, `u358`, `pisti`), sahte mikrofonlu Chrome ile `/test/ses.html`.
