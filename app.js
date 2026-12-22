@@ -10,7 +10,7 @@ else {
   const RANK = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
   const SUIT = ['Maça', 'Kupa', 'Sinek', 'Karo'];
   const PHRASES = ['Eline sağlık ortak', 'Hadi oyna', 'Ne yaptın ya', 'Yazıyorum bunu', 'Batırdık!', 'Çaylar benden', 'Şans işte', 'Son el, söz'];
-  const col = s => s === 1 || s === 3 ? 'r' : 'k';
+  const col = s => s % 2 ? 'r' : 'k';
   const ico = (s, c = '') => `<svg class="${col(s)} ${c}" aria-hidden="true"><use href="#s${s}"/></svg>`;
   const cname = c => `${SUIT[E.suit(c)]} ${RANK[E.rank(c)]}`;
   // Kart yüzü: köşede iri işaret, ortada gerçek destedeki dizilişle semboller; vale, kız, papaz resimleri kartlar.webp'ten.
@@ -23,7 +23,7 @@ else {
     if (r === 12) mid = s ? use(61, 70, 46) : `${use(61, 68, 66)}<g fill="none" stroke="#fffdf6" stroke-width="1.600"><circle cx="61" cy="70" r="9"/><path d="M61 57l3.500 9.500L74 70l-9.500 3.500L61 83l-3.500-9.500L48 70l9.500-3.500z" fill="#fffdf6" stroke="none"/></g>`;
     else if (r > 8) mid = `<svg x="27" y="13" width="70" height="114" viewBox="${s * 200} ${(r - 9) * 316} 200 316" preserveAspectRatio="none"><image href="kartlar.webp" width="800" height="948"/></svg><rect x="27" y="13" width="70" height="114" rx="1.500" fill="none" stroke="#26408f" stroke-width=".8"/>`;
     else mid = PIPS[n].map(([x, y]) => use(X[x], y, 22, y <= 70)).join('');
-    return `<svg viewBox="0 0 100 140" aria-hidden="true"><text x="14" y="27" text-anchor="middle"${r === 8 ? ' textLength="23" lengthAdjust="spacingAndGlyphs"' : ''}>${RANK[r]}</text>${use(14, 40, 18)}${mid}</svg>`;
+    return `<svg viewBox="0 0 100 140" aria-hidden="true"><text x="14.500" y="29" text-anchor="middle"${r === 8 ? ' textLength="26" lengthAdjust="spacingAndGlyphs"' : ''}>${RANK[r]}</text>${use(14.5, 45, 24)}${mid}</svg>`;
   });
   const deck = new Image(); deck.src = 'kartlar.webp'; // resimler önceden hazır olsun
   const card = (c, cls = '') => `<div class="card ${col(E.suit(c))} ${cls}">${FACE[c]}</div>`;
@@ -265,7 +265,8 @@ else {
     const cards = sorted(list);
     const wide = innerWidth > 640 || innerWidth > innerHeight, half = !wide && cards.length > 7 ? Math.ceil(cards.length / 2) : cards.length;
     const mine = V.phase === 'play' && V.actor === V.you && V.turn === seat, pick = V.you >= 0 && (seat === V.you || V.you === V.declarer);
-    const one = c => { const ok = mine && V.legal.includes(c); if (!pick) return `<div class="hold" role="img" aria-label="${cname(c)}">${card(c)}</div>`; return `<button class="hold ${mine ? ok ? 'yes' : 'no' : ''} ${c === sent ? 'sent' : c === sel ? 'up' : ''}" data-do="card" data-n="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}>${card(c)}</button>`; };
+    const fan = (i, n) => { const a = (i - (n - 1) / 2) * Math.min(2, 13 / n); return `style="--a:${a.toFixed(2)}deg;--y:${(a * a * .0035).toFixed(3)}"`; }; // yelpaze: kenardakiler eğik ve biraz aşağıda
+    const one = (c, i, l) => { const ok = mine && V.legal.includes(c); if (!pick) return `<div class="hold" ${fan(i, l.length)} role="img" aria-label="${cname(c)}">${card(c)}</div>`; return `<button class="hold ${mine ? ok ? 'yes' : 'no' : ''} ${c === sent ? 'sent' : c === sel ? 'up' : ''}" ${fan(i, l.length)} data-do="card" data-n="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}>${card(c)}</button>`; };
     return [cards.slice(0, half), cards.slice(half)].filter(l => l.length).map(l => `<div class="line">${l.map(one).join('')}</div>`).join('');
   }
 
