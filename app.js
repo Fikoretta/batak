@@ -144,7 +144,9 @@ else {
   /* ---- çizim ---- */
   const tm = s => { const b = V.you >= 0 ? V.you : 0; return s % 2 === b % 2 ? 'us' : 'them'; };
   const pos = s => (s - (V.you >= 0 ? V.you : 0) + 4) % 4;
-  const label = t => V.you >= 0 ? (t === V.you % 2 ? 'Biz' : 'Onlar') : [0, 1, 2, 3].filter(s => s % 2 === t && V.players[s]).map(s => V.players[s].name).join(' + ');
+  // Takımın adı: eşlerin baş harfleri (Ayhan ile Su: A-S). İki takım aynı çıkarsa ikişer harf.
+  const short = (t, n) => [t, t + 2].map(s => { const x = V.players[s]; return x ? [...(x.bot ? x.name.replace(/^Bot /, '') : x.name)].slice(0, n).map((c, i) => i ? c : c.toLocaleUpperCase('tr')).join('') : '?'; }).join('-');
+  const label = t => short(t, short(0, 1) === short(1, 1) ? 2 : 1);
   const order = () => { const m = V.you >= 0 ? V.you % 2 : 0; return [m, 1 - m]; };
   const sgn = n => n > 0 ? '+' + n : String(n).replace('-', '−');
 
@@ -184,7 +186,7 @@ else {
       <button class="icon mic" id="mic" data-do="mic" aria-label="Sesli sohbet"></button><button class="icon" data-do="say" aria-label="Laf at"><svg viewBox="0 0 24 24" width="24" height="24" style="vertical-align:-6px"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 5v-5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button><button class="icon" data-do="menu" aria-label="Menü">≡</button></div><div id="ears"></div><div id="open"></div>
       <div class="felt" id="felt"><div id="fans"></div><div id="side"></div>${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div><div id="t${p}" class="slot"></div>`).join('')}<div id="mid"></div></div><div class="hand" id="hand"></div></div>`);
     const [u, o] = order();
-    put('score', [[u, 'us'], [o, 'them']].map(([t, c]) => `<span class="${c}">${V.you >= 0 ? label(t) : t + 1 + '. takım'}<b>${sgn(V.score[t])}</b>${V.cfg.bo === 3 ? `<i class="won">${'<u></u>'.repeat(V.parts[t])}${'<s></s>'.repeat(2 - V.parts[t])}</i>` : ''}</span>`).join(''));
+    put('score', [[u, 'us'], [o, 'them']].map(([t, c]) => `<span class="${c}">${esc(label(t))}<b>${sgn(V.score[t])}</b>${V.cfg.bo === 3 ? `<i class="won">${'<u></u>'.repeat(V.parts[t])}${'<s></s>'.repeat(2 - V.parts[t])}</i>` : ''}</span>`).join(''));
     const T = V.trump, D = V.declarer;
     put('deal', D < 0 ? `İhale${V.high ? `<br><b>${V.high.n}</b>` : ''}` : `${esc(V.players[D].name)}<br><b>${V.high.n} ${T >= 0 ? ico(T) + `<span class="note">${SUIT[T]}</span>` : ''}</b>`);
 
@@ -200,7 +202,7 @@ else {
       el.className = `plate p${p} ${tm(s)} ${active ? 'turn' : ''} ${x.on ? '' : 'off'} ${talks(x) ? 'talk' : ''}`;
       let tag = '';
       if (V.phase === 'bid' && V.bids[s] !== null) tag = V.bids[s] === 0 ? '<div class="tag pas">Pas</div>' : `<div class="tag">${V.bids[s]}</div>`;
-      const info = !x.on ? 'bağlantı yok' : V.phase === 'bid' ? (s === V.dealer ? 'dağıttı' : '&nbsp;') : `${V.won[s]} el${s === V.open ? ', açık' : ''}`;
+      const info = !x.on ? 'bağlantı yok' : V.phase === 'bid' ? (s === V.dealer ? 'dağıttı' : '&nbsp;') : `${V.won[s] + V.won[(s + 2) % 4]} el${s === V.open ? ', açık' : ''}`;
       const sit = V.you < 0 && (x.bot || !x.on) ? `<button data-do="sit" data-n="${s}">Otur</button>` : '';
       put('p' + p, `<div class="name"><b>${voice && x.cid && voice.has(x.cid) ? `<span class="vo ${voice.muted(x.cid) ? 'muted' : ''}">${MIC}</span>` : ''}${esc(x.name)}</b>${info}${active && dead.ms ? `<i data-tk="${dead.tk}" style="animation-duration:${dead.ms}ms!important"></i>` : ''}</div>${tag}${sit}${says[s] ? `<div class="say">${esc(says[s].t)}</div>` : ''}`);
       const bar = el.querySelector('.name i'); if (bar && !bar.style.animationDelay) bar.style.animationDelay = (dead.at - Date.now()) + 'ms';
@@ -257,10 +259,8 @@ else {
     if (V.you < 0) return put('hand', '<p class="note" style="padding:14px;text-align:center">Masayı izliyorsun. Bot oturan ya da bağlantısı kopan bir koltuğa oturabilirsin.</p>');
     put('hand', lines(V.hand, V.you));
   }
-  function sorted(list) { // koz başta, renkler bir kara bir kırmızı
-    const T = V.trump, ord = T < 0 ? [0, 1, 2, 3] : [T, ...(T % 2 ? [0, 1, 2, 3] : [1, 0, 3, 2]).filter(s => s !== T)];
-    return list.slice().sort((a, b) => ord.indexOf(E.suit(a)) - ord.indexOf(E.suit(b)) || b - a);
-  }
+  // Diziliş hep aynı: maça, kupa, sinek, karo; büyükten küçüğe. Koz seçilince de değişmez.
+  const sorted = list => list.slice().sort((a, b) => E.suit(a) - E.suit(b) || b - a);
   function lines(list, seat) { // bir elin kart sıraları; seat: elin sahibi
     const cards = sorted(list);
     const wide = innerWidth > 640 || innerWidth > innerHeight, half = !wide && cards.length > 7 ? Math.ceil(cards.length / 2) : cards.length;
@@ -293,7 +293,7 @@ else {
     else if (sheet === 'rules') h = rules() + close;
     else if (sheet === 'score') h = `<h2>Skor</h2>${scoreTable()}${close}`;
     else if (sheet === 'hand' && V.result) h = result() + `<button class="go" data-do="next" ${V.you < 0 || V.ready.includes(V.you) ? 'disabled' : ''}>${V.ready.includes(V.you) ? 'Diğerleri bekleniyor…' : 'Sonraki el'}</button><button class="quiet" data-do="score">Skor tablosu</button>`;
-    else if (sheet === 'part' && V.result) h = `<h2>${V.you >= 0 ? V.winner === V.you % 2 ? 'Bu parti bizim!' : 'Bu parti onların' : esc(label(V.winner)) + ' partiyi aldı'}</h2>${partLine()}<p>${V.parts[0] === V.parts[1] ? `Durum 1-1. Son partiyi ${V.goal} puana ulaşan alır, maç da biter.` : `Sıradaki parti ${V.goal} puana. Skor sıfırdan başlar.`}</p>${result()}<button class="go" data-do="next" ${V.you < 0 || V.ready.includes(V.you) ? 'disabled' : ''}>${V.ready.includes(V.you) ? 'Diğerleri bekleniyor…' : 'Sonraki parti'}</button><button class="quiet" data-do="score">Skor tablosu</button>`;
+    else if (sheet === 'part' && V.result) h = `<h2>${'Partiyi ' + esc(label(V.winner)) + ' aldı'}</h2>${partLine()}<p>${V.parts[0] === V.parts[1] ? `Durum 1-1. Son partiyi ${V.goal} puana ulaşan alır, maç da biter.` : `Sıradaki parti ${V.goal} puana. Skor sıfırdan başlar.`}</p>${result()}<button class="go" data-do="next" ${V.you < 0 || V.ready.includes(V.you) ? 'disabled' : ''}>${V.ready.includes(V.you) ? 'Diğerleri bekleniyor…' : 'Sonraki parti'}</button><button class="quiet" data-do="score">Skor tablosu</button>`;
     else if (sheet === 'end' && V.result) h = `<h2>${V.you >= 0 ? V.winner === V.you % 2 ? 'Kazandık, çaylar onlardan!' : 'Kaybettik, çaylar bizden' : esc(label(V.winner)) + ' kazandı'}</h2>${partLine()}${result()}${scoreTable(true)}${solo ? '<button class="go" data-do="again">Yeniden oyna</button>' : V.you >= 0 || V.admin ? '<button class="go" data-do="lobby">Masaya dön, yeni oyun</button>' : ''}<button data-do="ask-leave">Masadan kalk</button>`;
     h = h ? `<div class="veil"><div class="sheet" role="dialog" aria-modal="true">${h}</div></div>` : '';
     if (html.sheet === h) return;
