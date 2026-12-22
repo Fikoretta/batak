@@ -165,9 +165,10 @@
 
   function scoreHand(n, declarer, tricks, def) {
     const t = team(declarer), o = 1 - t, delta = [0, 0];
-    const made = tricks[t] >= n, defOk = tricks[o] >= def;
+    const made = tricks[t] >= n, defOk = tricks[o] >= def && tricks[o] > 0; // hiç alamayan, ayar ne olursa olsun batar
     delta[t] = made ? tricks[t] : -n;
     delta[o] = defOk ? tricks[o] : -n;
+    for (const x of [0, 1]) if (tricks[1 - x] === 13) delta[x] = -13; // 13 elin hepsini veren 13'e batar
     return { made, defOk, tricks, delta };
   }
 

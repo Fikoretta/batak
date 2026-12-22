@@ -330,7 +330,8 @@ else {
       <li>O renk yoksa koz çakılır; önceki kozu geçebiliyorsan geçersin. Koz da yoksa istediğini atarsın.</li>
       <li>${c.lock ? 'Bir el kozla çakılmadan koz çıkılmaz (elinde yalnız koz varsa çıkabilirsin).' : 'Koz çakılmasını beklemeden, istenen zaman koz çekilebilir.'}</li>
       <li>İhaleyi tutan takım aldığı el kadar puan yazar, tutamazsa ihale kadar eksi yazar.</li>
-      <li>${c.def ? `Rakip takım aldığı el kadar yazar; ${c.def} elden az alırsa batar ve ihale kadar eksi yazar.` : 'Rakip takım aldığı el kadar yazar, batmaz.'}</li>
+      <li>${c.def ? `Rakip takım aldığı el kadar yazar; ${c.def} elden az alırsa batar ve ihale kadar eksi yazar.` : 'Rakip takım aldığı el kadar yazar.'}</li>
+      <li>Bir takım 13 elin hepsini alırsa karşı taraf 13'e batar: ihale kaç olursa olsun 13 eksi yazar.</li>
       <li>${c.target} puana ulaşan takım ${c.bo === 3 ? 'partiyi' : 'oyunu'} alır; iki takım da geçtiyse yüksek olan alır, eşitlikte bir el daha oynanır.</li>
       ${c.bo === 3 ? `<li>İki parti alan maçı kazanır. Durum 1-1 olursa son parti ${c.target + c.extra} puana oynanır. Her parti sıfırdan başlar.</li>` : ''}
       <li>Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.</li></ul>`;
