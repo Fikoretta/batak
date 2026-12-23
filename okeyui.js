@@ -135,7 +135,7 @@
     const DO = {
       odraw: () => move({ t: 'draw' }),
       odisc: p => { if (busy() || wait) return; if (p === 3) return move({ t: 'take' }); if (sel < 0) return toast('Önce ıstakadan atacağın taşı seç'); throwTile(sel); },
-      ocell: i => { if (busy() || wait) return; const t = cell[i]; if (sel < 0 || t >= 0) sel = t === sel ? -1 : t; else { place(sel, i); sel = -1; } warn = -1; sure = false; draw(); },
+      ocell: i => { if (busy() || wait) return; const t = cell[i]; if (sel < 0 || t >= 0) { sel = t === sel ? -1 : t; if (sel >= O.FAKE) { const f = O.face(sel, V().ok); toast(`Sahte okey: yalnız ${COLOR[f.c].toLocaleLowerCase('tr')} ${f.n} yerine geçer, joker değildir`, 3500); } } else { place(sel, i); sel = -1; } warn = -1; sure = false; draw(); },
       omeld: (i, d, e) => { if (busy() || wait) return; if (sel < 0) return toast('Önce ıstakadan işleyeceğin taşı seç'); layTile(sel, i, e && e.clientX); },
       olay: () => { const i = V().melds.findIndex((_, k) => fits(sel, k)); if (i >= 0) layTile(sel, i); },
       oarr: n => arrange(n ? 'cift' : 'seri'),
