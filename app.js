@@ -49,7 +49,26 @@ else {
     o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
   }
-  function snap() { // kartın masaya vuruşu
+  // Kâğıt sesi: kart önce örtüde kısa bir hışırtıyla kayar, sonra yumuşakça yere yapışır. Süzgeçler yumuşak, çınlayan ton yok.
+  let papers = [], paperN = 0;
+  function paper() {
+    if (pref.mute || !ac || ac.state !== 'running') return;
+    if (!papers.length || papers[0].sampleRate !== ac.sampleRate) papers = [0, 1, 2, 3].map(k => {
+      const R = ac.sampleRate, hit = .055 + k * .006, n = R * .24 | 0, b = ac.createBuffer(1, n, R), d = b.getChannelData(0), lp = f => 1 - Math.exp(-2 * Math.PI * f / R);
+      const hi = lp(5200), lo = lp(900), sl = lp(3000 + k * 200), th = lp(260); let a = 0, a2 = 0, c = 0, s = 0, s2 = 0, u = 0, u2 = 0, top = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / R, q = t - hit, w = Math.random() * 2 - 1;
+        a += hi * (w - a); a2 += hi * (a - a2); c += lo * (a2 - c); s += sl * (w - s); s2 += sl * (s - s2); u += th * (w - u); u2 += th * (u - u2);
+        const slide = q < 0 ? (t / hit) ** 2 * .35 : .35 * Math.exp(-q / .03), slap = q < 0 ? 0 : Math.min(1, q / .0015) * (Math.exp(-q / .011) + .22 * Math.exp(-q / .04)), thud = q < 0 ? 0 : Math.min(1, q / .003) * Math.exp(-q / .028);
+        d[i] = (a2 - c) * slide + s2 * slap * 1.5 + u2 * thud * .9; top = Math.max(top, Math.abs(d[i]));
+      }
+      for (let i = 0; i < n; i++) d[i] *= .8 / top * Math.min(1, (n - i) / (R * .02));
+      return b;
+    });
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = papers[paperN = (paperN + 1 + (Math.random() * 3 | 0)) % 4]; // aynı ses üst üste çalmasın
+    s.playbackRate.value = .94 + Math.random() * .12; g.gain.value = .5 + Math.random() * .12; s.connect(g).connect(ac.destination); s.start();
+  }
+  function snap() { // okey taşının masaya vuruşu
     if (pref.mute || !ac || ac.state !== 'running') return;
     const n = ac.sampleRate * .07 | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 5;
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = 1700; f.Q.value = .7; g.gain.value = .5; s.connect(f).connect(g).connect(ac.destination); s.start();
@@ -124,10 +143,10 @@ else {
   }
   function feel(p, v) {
     if (v.phase === 'lobby') return;
-    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) snap();
+    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) paper();
     if (v.take && v.take.bonus && !(p && p.take)) { [523, 659, 784, 1047].forEach((f, i) => beep(f, .14, .14, i * .08)); buzz(120); }
     const same = v.cfg.mode === 'okey' && p && p.you === v.you && p.actor === v.you && E.ACTING.includes(p.phase); // okeyde bir sırada çok hamle var, bir kez haber ver
-    if (!same && v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
+    if (!same && v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { const at = v.cfg.mode === 'okey' ? .05 : .3; beep(440, .1, .05, at); beep(587, .14, .05, at + .1); buzz(60); } // sıra sende: alçak ses, kâğıt sesinin üstüne binmesin
     if (p && p.phase !== v.phase && ENDS[v.phase]) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
     if (p && p.phase === 'trump' && v.phase === 'bury' && v.swapLog.some(x => !x.fail) && v.turn !== v.you) toast(v.swapLog.filter(x => !x.fail).map(swapNote).join('. '), 6000); // ortadaki takas yazısı kalktı, okumaya vakit olsun
     if (v.disc && p && p.disc && (p.turn !== v.turn || ENDS[v.phase] && !ENDS[p.phase])) snap(); // atılan taş
@@ -270,7 +289,7 @@ else {
   // Süre çubuğu: sayfa yeniden çizilse de kaldığı yerden aksın.
   const runBar = b => { if (b && !b.style.animationDelay) b.style.animationDelay = (dead.at - Date.now()) + 'ms'; };
   function info(s) { // adın altındaki satır
-    if (mode() === 'pisti') { const t = sd(s), k = V.pis[t].length; return `${V.cards[t]} kart${k ? `, ${k} pişti` : ''}`; }
+    if (mode() === 'pisti') { const t = sd(s), k = V.pis[t].length; return k ? `${k} pişti` : ''; } // toplanan kart sayısı isimde değil, skor tablosunda
     if (V.phase === 'bid') return s === V.dealer ? 'dağıttı' : '&nbsp;';
     if (mode() === 'u358') return `${V.won[s]} / ${V.tgt[s]} el`;
     if (mode() === 'gomme') return s === V.declarer ? `${V.won[s]} / ${V.high.n} el` : `${V.won[s]} el`;
@@ -393,7 +412,7 @@ else {
     else if (sheet === 'ask-end') h = '<h2>Oyun bitsin mi?</h2><p>Skor silinir, herkes oda ekranına döner.</p><button class="go" data-do="lobby">Oyunu bitir</button><button data-do="close">Devam et</button>';
     else if (sheet === 'say') h = `<h2>Laf at</h2><div class="says">${PHRASES.map((p, i) => `<button data-do="phrase" data-n="${i}">${p}</button>`).join('')}</div><form class="row" id="sayf"><input id="sayt" maxlength="80" placeholder="Kendin yaz" aria-label="Mesaj"><button class="fit us">Gönder</button></form>${close}`;
     else if (sheet === 'rules') h = rules() + close;
-    else if (sheet === 'score') h = `<h2>Skor</h2>${scoreTable()}${close}`;
+    else if (sheet === 'score') h = `<h2>Skor</h2>${mode() === 'pisti' && !ENDS[V.phase] ? `<p>Bu elde toplanan kart: ${order().map(t => `${esc(label(t))} <b>${V.cards[t]}</b>`).join(', ')}</p>` : ''}${scoreTable()}${close}`;
     else if (sheet === 'hand' && V.result) h = result() + auto('Sonraki el dağıtılıyor') + '<button class="quiet" data-do="score">Skor tablosu</button>';
     else if (sheet === 'part' && V.result) h = `<h2>${'Partiyi ' + esc(label(V.winner)) + ' aldı'}</h2>${partLine()}<p>${V.goal === E.base(V.cfg) ? `Sıradaki parti ${V.goal} puana. Skor sıfırdan başlar.` : NP() === 3 ? `${V.parts.every(p => p === 1) ? 'Üç oyuncunun da' : 'İki oyuncunun'} birer partisi var, sıradaki parti ${V.goal} puana.` : `Durum 1-1. Son partiyi ${V.goal} puana ulaşan alır, maç da biter.`}</p>${result()}${auto('Sonraki parti başlıyor')}<button class="quiet" data-do="score">Skor tablosu</button>`;
     else if (sheet === 'end' && V.result) {
