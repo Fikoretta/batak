@@ -116,10 +116,10 @@
     });
   }
 
-  // El açma barajı. Katlamalıda rakiplerin en yüksek açışından bir fazlası; eşin açışı bağlamaz.
+  // El açma barajı. Katlamalıda masadaki en yüksek açıştan bir fazlası; ortağın açışı da bağlar.
   function need(st, s) {
     let a = OPEN, b = PAIRS;
-    if (st.cfg.kat) for (let x = 0; x < 4; x++) if (x !== s && !(st.cfg.eq && x === mate(s))) { if (st.opened[x] === 'seri') a = Math.max(a, st.openPts[x] + 1); if (st.opened[x] === 'cift') b = Math.max(b, st.openPts[x] + 1); }
+    if (st.cfg.kat) for (let x = 0; x < 4; x++) if (x !== s) { if (st.opened[x] === 'seri') a = Math.max(a, st.openPts[x] + 1); if (st.opened[x] === 'cift') b = Math.max(b, st.openPts[x] + 1); }
     return { seri: a, cift: b };
   }
   const mine = (st, s, ph) => st.phase === ph && st.turn === s;

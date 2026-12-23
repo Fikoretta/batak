@@ -9,6 +9,7 @@
 
     const tname = t => { const f = O.face(t, V().ok); return `${COLOR[f.c]} ${f.n}${O.wild(t, V().ok) ? ' (okey)' : t >= O.FAKE ? ' (sahte okey)' : ''}`; };
     const tile = (t, x = '') => { const f = O.face(t, V().ok); return `<i class="tl c${f.c} ${O.wild(t, V().ok) ? 'wl' : ''} ${t >= O.FAKE ? 'fk' : ''} ${x}"><b>${f.n}</b></i>`; };
+    const help = () => V().cfg.yrd !== 0; // yardımsız masada oyun dizmez, saymaz, yer göstermez, cezadan önce uyarmaz
     const mineNow = ph => { const v = V(); return v.you >= 0 && v.turn === v.you && v.phase === ph; };
     const fits = (t, i) => { const r = O.fit(V().melds[i], t, V().ok); return !!r && (V().hand.length > 1 || r.back !== undefined); }; // atacak bir taş kalmalı
 
@@ -44,6 +45,7 @@
       const v = V(), have = new Set(v.hand); size();
       cell = cell.map(t => have.has(t) ? t : -1); const add = v.hand.filter(t => !cell.includes(t));
       if (sel >= 0 && !have.has(sel)) sel = -1;
+      if (add.length > 3 && !help()) return pack([], v.hand); // yardımsız: dağıtıldığı gibi
       if (add.length > 3) { const b = O.best(v.hand, v.ok), used = new Set(b.groups.flatMap(g => g.t)); pack(b.groups.map(g => g.t), v.hand.filter(t => !used.has(t)).sort((a, b) => order(a) - order(b))); return; }
       for (const t of add) {
         let i = -1; for (let k = cell.length - 1; k >= 0 && i < 0; k--) if (freeAt(k) && (edge(k) || freeAt(k - 1)) && ((k + 1) % cols === 0 || freeAt(k + 1))) i = k;
@@ -96,18 +98,19 @@
       }
       const dr = mineNow('draw'), f = v.ok, joker = f.c * 13 + f.n - 1;
       put('omid', `<button class="odeck ${dr ? 'hot' : ''}" data-do="odraw" ${dr ? '' : 'disabled'} aria-label="Ortadan taş çek, ${v.deckN} taş kaldı"><i class="tl bk"><b>${v.deckN}</b></i><small>${dr ? 'Çek' : 'Deste'}</small></button><span>${tile(v.ind)}<small>Gösterge</small></span><span>${tile(joker)}<small>Okey</small></span>`);
-      const can = my && v.opened[v.you] && sel >= 0;
+      const can = help() && my && v.opened[v.you] && sel >= 0;
       put('melds', v.melds.map((m, i) => ({ m, i })).sort((a, b) => (a.m.k === 'pair') - (b.m.k === 'pair')).map(({ m, i }) => `<button class="om ${C.tm(m.s)} ${can && fits(sel, i) ? 'can' : ''}" data-do="omeld" data-n="${i}" aria-label="${esc(nm(m.s))}: ${m.t.map(tname).join(', ')}">${m.t.map((t, k) => O.wild(t, f) ? `<i class="tl c${m.as[k].c} wl"><b>${m.as[k].n}</b></i>` : tile(t)).join('')}</button>`).join('') || `<p>${v.phase === 'play' || v.phase === 'draw' ? v.turn === v.you ? dr ? 'Sıra sende: ortadan çek ya da yandakini al' : v.taken >= 0 ? 'Aldığın taşı yere indir ya da geri bırak' : 'Taş seç, sağdaki At yerine bırak' : `${esc(nm(v.turn))} oynuyor` : ''}</p>`);
     }
     function rack() {
       const v = V(); if (v.you < 0) return put('rack', '<p class="note" style="padding:14px;text-align:center">Masayı izliyorsun. Bot oturan ya da bağlantısı kopan bir koltuğa oturabilirsin.</p>');
-      const r = ready(), good = new Set([...(v.opened[v.you] === 'cift' ? [] : r.seri), ...(v.opened[v.you] === 'seri' && !v.opened.includes('cift') ? [] : r.cift)].flatMap(s => s.t));
+      const r = ready(), good = new Set(!help() ? [] : [...(v.opened[v.you] === 'cift' ? [] : r.seri), ...(v.opened[v.you] === 'seri' && !v.opened.includes('cift') ? [] : r.cift)].flatMap(s => s.t));
       $('rack').style.setProperty('--cols', cols);
       put('rack', cell.map((t, i) => `<div class="cell" data-do="ocell" data-n="${i}">${t >= 0 ? `<button class="tb ${t === sel ? 'up' : ''} ${good.has(t) ? 'good' : ''} ${t === v.got || t === v.taken ? 'fresh' : ''}" aria-label="${tname(t)}" ${t === sel ? 'aria-pressed="true"' : ''}>${tile(t)}</button>` : ''}</div>`).join(''));
     }
     function controls() {
       const v = V(); if (v.you < 0) return put('octl', '');
       const o = v.opened[v.you], r = ready(), my = mineNow('play'), b = (d, n, t, on, c = '') => `<button class="${c}" data-do="${d}" data-n="${n}" ${on ? '' : 'disabled'}>${t}</button>`;
+      if (!help()) return put('octl', `<p>${my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : o ? 'Elini açtın' : `Açmak için en az <b>${v.need.seri}</b> ya da <b>${v.need.cift}</b> çift`}</p><div>${my && v.taken >= 0 ? b('oback', 0, 'Geri bırak', 1) : ''}${b('oopen', 2, o ? 'İndir' : 'El aç', my, 'go')}</div>`);
       const canLay = my && o && sel >= 0 && v.melds.some((_, i) => fits(sel, i)), S = my && plan('seri'), P = my && plan('cift');
       const say = my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : !o ? `Seri <b>${r.sum}</b>/${v.need.seri} · Çift <b>${r.cift.length}</b>/${v.need.cift}` : `Elinde <b>${v.hand.reduce((a, t) => a + (O.wild(t, v.ok) ? 101 : O.face(t, v.ok).n), 0)}</b> puan var`;
       const go = canLay ? b('olay', 0, 'İşle', 1, 'go') : o ? b('oopen', o === 'cift' ? 1 : 0, 'İndir', o === 'cift' ? P : S, 'go') : P && !S ? b('oopen', 1, 'Çift aç', 1, 'go') : b('oopen', 0, 'El aç', S, 'go') + (P ? b('oopen', 1, 'Çift aç', 1, 'go') : '');
@@ -121,7 +124,7 @@
       const v = V(); if (wait) return; if (!mineNow('play')) return toast(mineNow('draw') ? 'Önce taş çek' : 'Sıra sende değil');
       if (v.taken >= 0) return toast('Yandan aldığın taşı yere indir ya da geri bırak');
       const why = v.hand.length < 2 ? '' : O.wild(t, v.ok) ? 'Bu okey' : O.layable(v, t) ? 'Bu taş işlek' : '';
-      if (why && warn !== t) { warn = t; return toast(`${why}: atarsan 101 ceza. Yine de atmak için bir daha dokun.`, 4000); }
+      if (why && warn !== t && help()) { warn = t; return toast(`${why}: atarsan 101 ceza. Yine de atmak için bir daha dokun.`, 4000); }
       send({ t: 'disc', c: t }, t);
     }
     function send(a, t) { sel = -1; wait = true; if (move(a)) { wait = false; sel = t; } draw(); } // olmadıysa taş seçili kalsın
@@ -136,7 +139,7 @@
       omeld: (i, d, e) => { if (busy() || wait) return; if (sel < 0) return toast('Önce ıstakadan işleyeceğin taşı seç'); layTile(sel, i, e && e.clientX); },
       olay: () => { const i = V().melds.findIndex((_, k) => fits(sel, k)); if (i >= 0) layTile(sel, i); },
       oarr: n => arrange(n ? 'cift' : 'seri'),
-      oopen: n => { const g = plan(n ? 'cift' : 'seri'); if (g) { sel = -1; move({ t: 'open', g }); } },
+      oopen: n => { const g = n === 2 ? plan('seri') || plan('cift') : plan(n ? 'cift' : 'seri'); if (!g && n === 2) toast(V().opened[V().you] ? 'Istakada indirebileceğin per yok' : 'Bu dizilişle el açılmıyor'); if (g) { sel = -1; move({ t: 'open', g }); } },
       oback: () => { sel = -1; move({ t: 'back' }); }
     };
     // Sürükleme: ıstakada yer değiştir, atma yerine ya da masadaki pere bırak

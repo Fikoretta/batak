@@ -13,7 +13,7 @@
     gomme: { name: 'Gömmeli batak', opts: ['target', 'bo'], cfg: { target: 31, bo: 1 } },
     u358: { name: '3-5-8', opts: ['hands'], cfg: {} },
     pisti: { name: 'Pişti', opts: ['pk', 'bluff', 'by', 'bo'], cfg: { bo: 1 } },
-    okey: { name: '101 okey', opts: ['eq', 'kat'], cfg: {} }
+    okey: { name: '101 okey', opts: ['eq', 'kat', 'yrd'], cfg: {} }
   };
   const CFG_CHOICES = {
     target: [31, 51, 61, 81, 101], // bir parti bu puanda biter
@@ -24,11 +24,12 @@
     bluff: [0, 1],              // pişti blöflü mü
     by: [0, 1],                 // pişti neye göre biter: 0 puan, 1 el sayısı
     eq: [0, 1],                 // okey 0 tek, 1 eşli
+    yrd: [1, 0],                // okey yardımlı mı: dizme, toplam, işlek yer ve ceza uyarısı
     kat: [0, 1]                 // okey katlamalı mı: her açan öncekinden fazlasıyla açar
   };
   // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter; oh: okey kaç el
   const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50], oh: [1, 30] };
-  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, eq: 0, kat: 0, time: 0, pt: 101, ph: 5, oh: 5 };
+  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, eq: 0, kat: 0, yrd: 1, time: 0, pt: 101, ph: 5, oh: 5 };
   const LADDER = [31, 51, 61, 81, 101, 111]; // 1-1 olunca son parti bir üst basamağa oynanır
   const MIN_BID = 8, MIN_DEF = 2; // en düşük ihale; ihaleyi almayan taraf en az 2 el almalı
   const ACTING = ['bid', 'trump', 'bury', 'give', 'play', 'claim', 'draw'], MOVES = [...ACTING, 'bluff', 'take', 'back', 'open', 'lay', 'disc'];
