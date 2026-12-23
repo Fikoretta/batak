@@ -181,7 +181,7 @@
     if (st.taken >= 0) return 'Yandan aldığın taşı yere indir ya da geri bırak';
     if (!st.hands[s].includes(t)) return 'Bu taş elinde yok';
     const why = fault(st, s, t);
-    if (why) { st.pen[s] += FINE; st.ev = { s, why, no: st.turnNo }; }
+    if (why) { st.pen[s] += FINE; st.ev = { s, why, no: st.tk }; }
     st.hands[s] = st.hands[s].filter(x => x !== t); st.disc[s].push(t); st.lastGot = -1; st.tk++;
     if (!st.hands[s].length) return finish(st, s, wild(t, st.ok));
     if (!st.deck.length) return finish(st, -1, false); // ortada taş kalmadı
@@ -207,7 +207,11 @@
       case 'draw': return draw(st, s);
       case 'take': return take(st, s);
       case 'back': return back(st, s);
-      case 'open': return open(st, s, a.g);
+      case 'open': {
+        const e = open(st, s, a.g);
+        if (!e || st.cfg.yrd !== 0 || st.opened[s] || !mine(st, s, 'play')) return e;
+        st.pen[s] += FINE; st.ev = { s, why: 'acma', no: st.tk }; st.tk++; return; // yardımsız masada yanlış açış: taşlar elde kalır, ceza yazılır
+      }
       case 'lay': return lay(st, s, a.c, a.m, a.lo === 1);
       case 'disc': return disc(st, s, a.c);
     }

@@ -5,7 +5,7 @@
 
   root.OkeyUI = function (C) { // C: app.js'ten gelen yardımcılar
     const { $, put, esc, toast, act, nm, pos } = C, V = () => C.view();
-    let cell = [], cols = 0, rows = 0, sel = -1, warn = -1, drag = null, mute = 0, wait = false; // wait: hamle yollandı, masanın cevabı bekleniyor
+    let cell = [], cols = 0, rows = 0, sel = -1, warn = -1, drag = null, mute = 0, sure = false, wait = false; // wait: hamle yollandı, masanın cevabı bekleniyor
 
     const tname = t => { const f = O.face(t, V().ok); return `${COLOR[f.c]} ${f.n}${O.wild(t, V().ok) ? ' (okey)' : t >= O.FAKE ? ' (sahte okey)' : ''}`; };
     const tile = (t, x = '') => { const f = O.face(t, V().ok); return `<i class="tl c${f.c} ${O.wild(t, V().ok) ? 'wl' : ''} ${t >= O.FAKE ? 'fk' : ''} ${x}"><b>${f.n}</b></i>`; };
@@ -84,7 +84,7 @@
     const HTML = `<div class="ofelt" id="felt">${[2, 1, 3, 0].map(p => `<button class="od d${p}" id="d${p}" data-do="odisc" data-n="${p}"></button>`).join('')}${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div>`).join('')}<div class="omid" id="omid"></div><div class="omelds" id="melds"></div></div><div class="octl" id="octl"></div><div class="rack" id="rack"></div>`;
     function info(s) { const v = V(), o = v.opened[s]; return `${v.players[s].n} taş${o ? o === 'cift' ? ', çift' : ', açtı' : ''}${v.pen[s] ? ` <em>+${v.pen[s]}</em>` : ''}`; }
     function render() {
-      const v = V(); wait = false; C.top(`El<br><b>${C.handNo()}/${v.cfg.oh}</b>`); C.plates(info);
+      const v = V(); wait = sure = false; C.top(`El<br><b>${C.handNo()}/${v.cfg.oh}</b>`); C.plates(info);
       if (v.you >= 0) sync();
       draw();
     }
@@ -110,7 +110,7 @@
     function controls() {
       const v = V(); if (v.you < 0) return put('octl', '');
       const o = v.opened[v.you], r = ready(), my = mineNow('play'), b = (d, n, t, on, c = '') => `<button class="${c}" data-do="${d}" data-n="${n}" ${on ? '' : 'disabled'}>${t}</button>`;
-      if (!help()) return put('octl', `<p>${my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : o ? 'Elini açtın' : `Açmak için en az <b>${v.need.seri}</b> ya da <b>${v.need.cift}</b> çift`}</p><div>${my && v.taken >= 0 ? b('oback', 0, 'Geri bırak', 1) : ''}${b('oopen', 2, o ? 'İndir' : 'El aç', my, 'go')}</div>`);
+      if (!help()) return put('octl', `<p>${my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : o ? 'Elini açtın' : `Açmak için en az <b>${v.need.seri}</b> ya da <b>${v.need.cift}</b> çift`}</p><div>${my && v.taken >= 0 ? b('oback', 0, 'Geri bırak', 1) : ''}${b('oopen', 2, o ? 'İndir' : sure ? 'Emin misin? Aç' : 'El aç', my, 'go')}</div>`);
       const canLay = my && o && sel >= 0 && v.melds.some((_, i) => fits(sel, i)), S = my && plan('seri'), P = my && plan('cift');
       const say = my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : !o ? `Seri <b>${r.sum}</b>/${v.need.seri} · Çift <b>${r.cift.length}</b>/${v.need.cift}` : `Elinde <b>${v.hand.reduce((a, t) => a + (O.wild(t, v.ok) ? 101 : O.face(t, v.ok).n), 0)}</b> puan var`;
       const go = canLay ? b('olay', 0, 'İşle', 1, 'go') : o ? b('oopen', o === 'cift' ? 1 : 0, 'İndir', o === 'cift' ? P : S, 'go') : P && !S ? b('oopen', 1, 'Çift aç', 1, 'go') : b('oopen', 0, 'El aç', S, 'go') + (P ? b('oopen', 1, 'Çift aç', 1, 'go') : '');
@@ -135,12 +135,19 @@
     const DO = {
       odraw: () => move({ t: 'draw' }),
       odisc: p => { if (busy() || wait) return; if (p === 3) return move({ t: 'take' }); if (sel < 0) return toast('Önce ıstakadan atacağın taşı seç'); throwTile(sel); },
-      ocell: i => { if (busy() || wait) return; const t = cell[i]; if (sel < 0 || t >= 0) sel = t === sel ? -1 : t; else { place(sel, i); sel = -1; } warn = -1; draw(); },
+      ocell: i => { if (busy() || wait) return; const t = cell[i]; if (sel < 0 || t >= 0) sel = t === sel ? -1 : t; else { place(sel, i); sel = -1; } warn = -1; sure = false; draw(); },
       omeld: (i, d, e) => { if (busy() || wait) return; if (sel < 0) return toast('Önce ıstakadan işleyeceğin taşı seç'); layTile(sel, i, e && e.clientX); },
       olay: () => { const i = V().melds.findIndex((_, k) => fits(sel, k)); if (i >= 0) layTile(sel, i); },
       oarr: n => arrange(n ? 'cift' : 'seri'),
-      oopen: n => { const g = n === 2 ? plan('seri') || plan('cift') : plan(n ? 'cift' : 'seri'); if (!g && n === 2) toast(V().opened[V().you] ? 'Istakada indirebileceğin per yok' : 'Bu dizilişle el açılmıyor'); if (g) { sel = -1; move({ t: 'open', g }); } },
-      oback: () => { sel = -1; move({ t: 'back' }); }
+      oopen: n => {
+        const o = V().opened[V().you]; let g = n === 2 ? plan('seri') || plan('cift') : plan(n ? 'cift' : 'seri');
+        if (n === 2 && !o) { // yardımsız: doğru mu yanlış mı söylemeden bir kez sor, yanlışsa motor ceza yazar
+          if (!g) g = segs().map(s => s.t).filter(t => t.length > 1);
+          if (!g.length) return toast('Önce perlerini boşlukla ayırarak diz');
+          if (!sure) { sure = true; return controls(); }
+        } else if (!g && n === 2) toast('Istakada indirebileceğin per yok');
+        if (g) { sel = -1; sure = false; move({ t: 'open', g }); }
+      },      oback: () => { sel = -1; move({ t: 'back' }); }
     };
     // Sürükleme: ıstakada yer değiştir, atma yerine ya da masadaki pere bırak
     document.addEventListener('pointerdown', e => { const c = e.target.closest && e.target.closest('#rack .cell'), t = c ? cell[Number(c.dataset.n)] : -1; if (t >= 0 && e.isPrimary !== false) drag = { t, x: e.clientX, y: e.clientY, id: e.pointerId, g: null }; });
@@ -160,6 +167,6 @@
     };
     document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 
-    return { HTML, render, DO, reset: () => { cell = []; cols = 0; sel = warn = -1; wait = false; }, tname };
+    return { HTML, render, DO, reset: () => { cell = []; cols = 0; sel = warn = -1; wait = sure = false; }, tname };
   };
 })(self);

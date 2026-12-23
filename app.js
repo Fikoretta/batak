@@ -131,7 +131,7 @@ else {
     if (p && p.phase !== v.phase && ENDS[v.phase]) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
     if (p && p.phase === 'trump' && v.phase === 'bury' && v.swapLog.some(x => !x.fail) && v.turn !== v.you) toast(v.swapLog.filter(x => !x.fail).map(swapNote).join('. '), 6000); // ortadaki takas yazısı kalktı, okumaya vakit olsun
     if (v.disc && p && p.disc && (p.turn !== v.turn || ENDS[v.phase] && !ENDS[p.phase])) snap(); // atılan taş
-    if (v.ev && !(p && p.ev && p.ev.no === v.ev.no) && v.history.length === (p ? p.history.length : -1)) toast(`${v.ev.s === v.you ? 'Sen' : nm(v.ev.s)}: ${v.ev.why === 'okey' ? 'okey' : 'işlek taş'} atıldı, 101 ceza`, 3500);
+    if (v.ev && !(p && p.ev && p.ev.no === v.ev.no) && v.history.length === (p ? p.history.length : -1)) toast(`${v.ev.s === v.you ? 'Sen' : nm(v.ev.s)}: ${v.ev.why === 'acma' ? 'yanlış açış' : v.ev.why === 'okey' ? 'okey atıldı' : 'işlek taş atıldı'}, 101 ceza`, 3500);
     if (v.downSeen && !(p && p.downSeen)) toast('Alttaki kapalı kartlar: ' + v.downSeen.map(cname).join(', '), 5000);
   }
   function onstatus(s) { status = s; banner(); }
@@ -204,7 +204,7 @@ else {
       pk: () => o('pk', 'Kaç kişi', ['4, ortaklı', '2']), bluff: () => o('bluff', 'Blöf', ['Yok', 'Blöflü']), hands: () => o('hands', 'Kaç el oynanır', null, 1), by: () => o('by', 'Neye göre biter', ['Puan', 'El sayısı']), target: () => o('target', 'Parti kaçta biter', null, 1),
       bo: () => E.handCap(c) ? '' : o('bo', 'Maç', ['Best of 3', 'Tek parti']) + (c.bo === 3 ? `<p class="note">${n === 3 ? 'İki oyuncu birer parti alırsa sonraki parti' : '1-1 olursa son parti'} ${E.up(E.base(c))} puana oynanır.</p>` : ''),
       eq: () => o('eq', 'Nasıl oynanır', ['Tek', 'Eşli']), kat: () => o('kat', 'El açma', ['Hep 101', 'Katlamalı']) + (c.kat ? '<p class="note">Her açan, masadaki en yüksek açıştan en az 1 fazlasıyla açar.</p>' : ''),
-      yrd: () => o('yrd', 'Yardım', ['Yardımlı', 'Yardımsız']) + `<p class="note">${c.yrd !== 0 ? 'Oyun taşları dizer, toplamı ve işlenecek yerleri gösterir, cezadan önce uyarır.' : 'Dizme, toplam, işlek yer ve ceza uyarısı yok; herkes kendi görür.'}</p>`,
+      yrd: () => o('yrd', 'Yardım', ['Yardımlı', 'Yardımsız']) + `<p class="note">${c.yrd !== 0 ? 'Oyun taşları dizer, toplamı ve işlenecek yerleri gösterir, cezadan önce uyarır.' : 'Dizme, toplam, işlek yer ve ceza uyarısı yok. Yanlış açan 101 ceza yazar.'}</p>`,
       lock: () => o('lock', 'Koz ne zaman çekilir', ['Her an', 'Çakılınca'])
     };
     put('opts', GAMES[c.mode].opts.map(k => OPT[k]()).join(''));
@@ -436,7 +436,7 @@ else {
       `El açmak için ya toplamı en az 101 olan seri ve gruplar ya da en az 5 çift gerekir.${c.kat ? ` Katlamalı: her açan, masadaki en yüksek açıştan en az 1 fazlasıyla (çiftte bir çift fazlasıyla) açar${c.eq ? '; ortağının açışı da seni bağlar' : ''}.` : ''}`,
       'Seri aynı renkten sıralı en az 3 taştır, 13 ten sonra 1 gelmez. Grup aynı sayının 3 ya da 4 ayrı rengidir.', 'Açtıktan sonra yeni per indirebilir, masadaki bütün serilere ve gruplara taş işleyebilirsin. Perdeki okeyin yerine gerçek taşı koyarsan okeyi alırsın.',
       'Çift açan yeni seri açamaz, ama çift indirir ve taş işler. Seri açan, masada çift açan varsa çift de indirebilir.', 'Masaya işlenebilen bir taşı ya da okeyi atmak 101 cezadır; eli bitiren taşta ceza olmaz.',
-      ...(c.yrd === 0 ? ['Yardımsız masa: oyun taş dizmez, toplamı ve işlek yerleri göstermez, cezalı taş atarken uyarmaz.'] : []), 'Son taşını atan eli bitirir ve −101 yazar. Açanlar ellerinde kalan sayıların toplamını yazar (kalan okey 101, çift açan iki katı), açamayan 202 yazar.', 'Okey atarak, çiftle ya da elden (kimse açmadan, bir seferde) bitirmek bütün puanları ikişer kat yapar.',
+      ...(c.yrd === 0 ? ['Yardımsız masa: oyun taş dizmez, toplamı ve işlek yerleri göstermez, cezalı taş atarken uyarmaz. Yanlış açan (geçersiz per, yetmeyen toplam ya da çift) taşlarını geri alır ve her seferinde 101 ceza yazar.'] : []), 'Son taşını atan eli bitirir ve −101 yazar. Açanlar ellerinde kalan sayıların toplamını yazar (kalan okey 101, çift açan iki katı), açamayan 202 yazar.', 'Okey atarak, çiftle ya da elden (kimse açmadan, bir seferde) bitirmek bütün puanları ikişer kat yapar.',
       ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
     return `<h2>101 okey kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   }
