@@ -50,23 +50,23 @@ else {
     o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
   }
-  // Kâğıt sesi (kagit.js): elden çekilirken hafif hışırtı, masaya değince düşüş. Aynı ses üst üste çalmaz, atan yandaysa ses de o yandan gelir.
-  const bank = { drop: [], lift: [] }, FLY = 340; // FLY: kartın elden masaya gidişi (ms)
+  // Kart sesi (kagit.js, gerçek kayıt): elden çıkarken hafif kaydırma, masaya değince koyma. Aynı kayıt üst üste çalmaz, atan yandaysa ses de o yandan gelir.
+  const bank = { slide: [], place: [] }, FLY = 340; // FLY: kartın elden masaya gidişi (ms)
+  let stocked = false;
+  function stock() { // ilk dokunuşta kayıtları indir; inmezse sonraki dokunuşta yeniden dener, oyun sessiz sürer
+    if (stocked || !ac || !self.Paper) return; stocked = true;
+    Paper.load(ac).then(b => Object.assign(bank, b)).catch(() => { stocked = false; });
+  }
   function playPaper(kind, at, vol, pan) {
-    let L = bank[kind]; if (L.length && L[0].sampleRate !== ac.sampleRate) L = bank[kind] = [];
-    let b; if (L.length < 7) L.push(b = Paper[kind](ac)); else { b = L.splice(Math.random() * 5 | 0, 1)[0]; L.push(b); }
-    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = .93 + Math.random() * .14; g.gain.value = vol * (.85 + Math.random() * .3);
+    const L = bank[kind]; if (!L.length) return;
+    const b = L.splice(Math.random() * Math.max(1, L.length - 1) | 0, 1)[0]; L.push(b);
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = .96 + Math.random() * .08; g.gain.value = vol * (.88 + Math.random() * .24);
     let end = s.connect(g); if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; end = end.connect(p); } end.connect(ac.destination); s.start(ac.currentTime + Math.max(0, at));
   }
   function paper(fly) { // fly: ekranda uçacak kartlar; ses kartın değdiği ana denk gelsin
     if (pref.mute || !ac || ac.state !== 'running' || !self.Paper) return;
-    const pan = fly ? [0, .4, 0, -.4][fly.p] : 0; if (fly) playPaper('lift', 0, .16, pan);
-    playPaper('drop', fly ? FLY / 1000 * .9 - Paper.HIT : 0, .6, pan * .6);
-  }
-  let stocked = false;
-  function stock() { // sesleri boş anda üret, kart atarken telefon beklemesin
-    if (stocked || !ac || !self.Paper) return; stocked = true; let n = 0;
-    const one = () => { if (n >= 14 || bank.drop.length + bank.lift.length >= 14) return; const k = n++ % 2 ? 'lift' : 'drop'; if (bank[k].length < 7) bank[k].push(Paper[k](ac)); setTimeout(one, 60); }; setTimeout(one, 300);
+    const pan = fly ? [0, .3, 0, -.3][fly.p] : 0; if (fly) playPaper('slide', 0, .22, pan);
+    playPaper('place', fly ? FLY / 1000 * .9 - Paper.HIT : 0, .8, pan);
   }
   function snap() { // okey taşının masaya vuruşu
     if (pref.mute || !ac || ac.state !== 'running') return;
