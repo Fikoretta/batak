@@ -50,31 +50,30 @@ else {
     o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
   }
-  // Kâğıt sesi: kart önce örtüde kısa bir hışırtıyla kayar, sonra yumuşakça yere yapışır. Süzgeçler yumuşak, çınlayan ton yok.
-  let papers = [], paperN = 0;
-  function paper() {
-    if (pref.mute || !ac || ac.state !== 'running') return;
-    if (!papers.length || papers[0].sampleRate !== ac.sampleRate) papers = [0, 1, 2, 3].map(k => {
-      const R = ac.sampleRate, hit = .055 + k * .006, n = R * .24 | 0, b = ac.createBuffer(1, n, R), d = b.getChannelData(0), lp = f => 1 - Math.exp(-2 * Math.PI * f / R);
-      const hi = lp(5200), lo = lp(900), sl = lp(3000 + k * 200), th = lp(260); let a = 0, a2 = 0, c = 0, s = 0, s2 = 0, u = 0, u2 = 0, top = 0;
-      for (let i = 0; i < n; i++) {
-        const t = i / R, q = t - hit, w = Math.random() * 2 - 1;
-        a += hi * (w - a); a2 += hi * (a - a2); c += lo * (a2 - c); s += sl * (w - s); s2 += sl * (s - s2); u += th * (w - u); u2 += th * (u - u2);
-        const slide = q < 0 ? (t / hit) ** 2 * .35 : .35 * Math.exp(-q / .03), slap = q < 0 ? 0 : Math.min(1, q / .0015) * (Math.exp(-q / .011) + .22 * Math.exp(-q / .04)), thud = q < 0 ? 0 : Math.min(1, q / .003) * Math.exp(-q / .028);
-        d[i] = (a2 - c) * slide + s2 * slap * 1.5 + u2 * thud * .9; top = Math.max(top, Math.abs(d[i]));
-      }
-      for (let i = 0; i < n; i++) d[i] *= .8 / top * Math.min(1, (n - i) / (R * .02));
-      return b;
-    });
-    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = papers[paperN = (paperN + 1 + (Math.random() * 3 | 0)) % 4]; // aynı ses üst üste çalmasın
-    s.playbackRate.value = .94 + Math.random() * .12; g.gain.value = .5 + Math.random() * .12; s.connect(g).connect(ac.destination); s.start();
+  // Kâğıt sesi (kagit.js): elden çekilirken hafif hışırtı, masaya değince düşüş. Aynı ses üst üste çalmaz, atan yandaysa ses de o yandan gelir.
+  const bank = { drop: [], lift: [] }, FLY = 340; // FLY: kartın elden masaya gidişi (ms)
+  function playPaper(kind, at, vol, pan) {
+    let L = bank[kind]; if (L.length && L[0].sampleRate !== ac.sampleRate) L = bank[kind] = [];
+    let b; if (L.length < 7) L.push(b = Paper[kind](ac)); else { b = L.splice(Math.random() * 5 | 0, 1)[0]; L.push(b); }
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = .93 + Math.random() * .14; g.gain.value = vol * (.85 + Math.random() * .3);
+    let end = s.connect(g); if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = pan; end = end.connect(p); } end.connect(ac.destination); s.start(ac.currentTime + Math.max(0, at));
+  }
+  function paper(fly) { // fly: ekranda uçacak kartlar; ses kartın değdiği ana denk gelsin
+    if (pref.mute || !ac || ac.state !== 'running' || !self.Paper) return;
+    const pan = fly ? [0, .4, 0, -.4][fly.p] : 0; if (fly) playPaper('lift', 0, .16, pan);
+    playPaper('drop', fly ? FLY / 1000 * .9 - Paper.HIT : 0, .6, pan * .6);
+  }
+  let stocked = false;
+  function stock() { // sesleri boş anda üret, kart atarken telefon beklemesin
+    if (stocked || !ac || !self.Paper) return; stocked = true; let n = 0;
+    const one = () => { if (n >= 14 || bank.drop.length + bank.lift.length >= 14) return; const k = n++ % 2 ? 'lift' : 'drop'; if (bank[k].length < 7) bank[k].push(Paper[k](ac)); setTimeout(one, 60); }; setTimeout(one, 300);
   }
   function snap() { // okey taşının masaya vuruşu
     if (pref.mute || !ac || ac.state !== 'running') return;
     const n = ac.sampleRate * .07 | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 5;
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = 1700; f.Q.value = .7; g.gain.value = .5; s.connect(f).connect(g).connect(ac.destination); s.start();
   }
-  for (const e of ['pointerup', 'touchend', 'click']) addEventListener(e, () => { try { ac = ac || new (self.AudioContext || self.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); } catch { /* ses yok */ } }, { passive: true });
+  for (const e of ['pointerup', 'touchend', 'click']) addEventListener(e, () => { try { ac = ac || new (self.AudioContext || self.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); stock(); } catch { /* ses yok */ } }, { passive: true });
   const buzz = n => { if (!pref.mute && navigator.vibrate) try { navigator.vibrate(n); } catch { /* yok */ } };
 
   async function keepAwake() {
@@ -135,19 +134,67 @@ else {
   /* ---- gelen durum ---- */
   const ENDS = { handEnd: 'hand', partEnd: 'part', gameEnd: 'end' };
   function onview(v) {
+    let fly = null; try { fly = takeoff(v); } catch { /* uçuş süs: olmazsa kart yerine doğrudan çizilir */ }
     prev = V; V = v;
     if (v.phase !== 'lobby' || Object.keys(want).every(k => v.cfg[k] === want[k])) want = {};
-    if (!prev || prev.tk !== v.tk) { sent = sel = -1; picks = []; shut = false; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v); }
+    if (!prev || prev.tk !== v.tk) { sent = sel = -1; picks = []; shut = false; dead = { tk: v.tk, ms: v.left || 0, at: Date.now() }; feel(prev, v, fly); }
     if (Object.values(ENDS).includes(sheet) && sheet !== ENDS[v.phase]) sheet = null;
     if ((!prev || prev.phase !== v.phase) && ENDS[v.phase]) sheet = ENDS[v.phase];
-    render();
+    render(); if (fly) try { land(fly); } catch { document.querySelectorAll('[data-fly]').forEach(x => delete x.dataset.fly); document.querySelectorAll('.fly').forEach(x => x.remove()); }
   }
-  function feel(p, v) {
+
+  /* ---- kartın elden masaya gidişi ----
+     Çizimden önce kartın durduğu yer alınır (elim, açık el ya da rakibin kapalı yelpazesi), çizimden sonra oradan masadaki yerine uçurulur. */
+  function spot(el) { // ekrandaki orta nokta, en, eğim
+    const b = el.getBoundingClientRect(); let r = 0, k = 1;
+    for (let e = el; e && e.id !== 'app'; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.transform !== 'none') { const m = new DOMMatrixReadOnly(s.transform); r += Math.atan2(m.b, m.a) * 57.2958; k *= Math.hypot(m.a, m.b); }
+      r += parseFloat(s.rotate) || 0; k *= parseFloat(s.scale) || 1;
+    }
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: el.offsetWidth * k, r };
+  }
+  const seenEl = el => el && el.getClientRects().length ? el : null, still = matchMedia('(prefers-reduced-motion: reduce)');
+  const held = () => new Map([...document.querySelectorAll('#hand [data-c], #open [data-c]')].map(h => [h.dataset.c, h]));
+  function takeoff(v) {
+    if (!V || screen !== 'table' || document.hidden || still.matches || V.phase === 'lobby' || v.phase === 'lobby' || V.tk === v.tk || V.cfg.mode !== v.cfg.mode || V.players.length !== v.players.length) return null;
+    const L = [], top = v.pile && v.pile[v.pile.length - 1];
+    if (v.claim && !V.claim) { // kapalı atılan kart yalnız eli önünde duranda bellidir: elden eksilen
+      const h = v.claim.s === V.you ? V.hand : v.claim.s === V.see && v.see === V.see ? V.seeHand : null, n = v.claim.s === v.you ? v.hand : v.seeHand, c = h && n ? h.find(x => !n.includes(x)) : undefined;
+      L.push({ s: v.claim.s, c: c === undefined ? -1 : c, pile: 1, shut: 1 });
+    }
+    else if (top && top.s >= 0 && !V.claim && v.pile.length > V.pile.length) L.push({ s: top.s, c: top.c, pile: 1, shut: top.shut });
+    for (const t of v.trick) if (!V.trick.some(x => x.s === t.s && x.c === t.c)) L.push({ s: t.s, c: t.c });
+    for (const f of L) {
+      const face = f.c >= 0 && seenEl(document.querySelector(['#hand', '#open', '#side'].map(q => `${q} [data-c="${f.c}"] .card`).join())), fan = document.querySelectorAll(`.f${pos(f.s)} i`);
+      const from = face || seenEl(fan[fan.length * (.3 + Math.random() * .4) | 0]) || seenEl($('p' + pos(f.s))); if (!from) return null;
+      f.from = spot(from); f.face = !!face; if (!face && from.id) f.from.w = 40; // yelpaze gizliyse adın yerinden
+    }
+    if (!L.length) return null;
+    L.p = pos(L[L.length - 1].s); L.was = new Map([...held()].map(([c, h]) => [c, spot(h.firstElementChild)])); return L;
+  }
+  function land(L) {
+    const rest = el => el.getAnimations && el.getAnimations().forEach(a => { if (['drop', 'land'].includes(a.animationName)) a.finish(); });
+    for (const f of L) {
+      const box = f.pile ? $('pile') : $('t' + pos(f.s)), all = box && box.querySelectorAll(f.pile ? '.heap > i' : '.card'), el = all && all[all.length - 1]; if (!el || !el.animate) continue;
+      rest(el); const to = spot(el), w = el.offsetWidth, g = document.createElement('div'), from = f.from, turn = x => x ? 0 : 180, tag = String(Math.random());
+      g.className = 'fly'; g.style.width = w + 'px'; g.style.height = w * 1.4 + 'px'; g.innerHTML = `<div>${f.c >= 0 ? card(f.c) : ''}<i></i></div>`; document.body.append(g); box.dataset.fly = tag;
+      const at = p => `translate(${p.x - w / 2}px, ${p.y - w * .7}px) rotate(${p.r}deg) scale(${p.w / w})`, opt = { duration: FLY, fill: 'both' };
+      const run = g.animate([{ transform: at(from) }, { transform: at(to) }], { ...opt, easing: 'cubic-bezier(.35, .1, .25, 1)' });
+      const a = turn(f.face), b = turn(!f.shut); // kapalı elden çıkan kart havada döner
+      g.firstChild.animate([{ transform: `scale(1) rotateY(${a}deg)` }, { transform: `scale(1.09) rotateY(${a + (b - a) * .7}deg)`, offset: .45 }, { transform: `scale(1) rotateY(${b}deg)` }], { ...opt, easing: 'ease-in-out' });
+      const done = () => { g.remove(); if (box.dataset.fly === tag) delete box.dataset.fly; }; run.onfinish = done; setTimeout(done, FLY + 260); // yavaş telefonda uçuş yarıda kesilmesin; sekme gizlenirse animasyon durur, süre durmaz
+    }
+    const moved = []; // elde kalan kartlar boşluğu kayarak kapatır; kart eğik durduğu için kayma da onun eğimine çevrilir
+    for (const [c, h] of held()) { const o = L.was.get(c); if (!o || !h.animate) continue; const n = spot(h.firstElementChild), x = o.x - n.x, y = o.y - n.y, q = -n.r / 57.2958; if (Math.hypot(x, y) > 1) moved.push([h, x * Math.cos(q) - y * Math.sin(q), x * Math.sin(q) + y * Math.cos(q)]); }
+    for (const [h, x, y] of moved) h.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'translate(0px, 0px)' }], { duration: 240, easing: 'cubic-bezier(.2, .7, .3, 1)' });
+  }
+  function feel(p, v, fly) {
     if (v.phase === 'lobby') return;
-    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) paper();
+    if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) paper(fly);
     if (v.take && v.take.bonus && !(p && p.take)) { [523, 659, 784, 1047].forEach((f, i) => beep(f, .14, .14, i * .08)); buzz(120); }
     const same = v.cfg.mode === 'okey' && p && p.you === v.you && p.actor === v.you && E.ACTING.includes(p.phase); // okeyde bir sırada çok hamle var, bir kez haber ver
-    if (!same && v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { const at = v.cfg.mode === 'okey' ? .05 : .3; beep(440, .1, .05, at); beep(587, .14, .05, at + .1); buzz(60); } // sıra sende: alçak ses, kâğıt sesinin üstüne binmesin
+    if (!same && v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { const at = v.cfg.mode === 'okey' ? .05 : .5; beep(440, .1, .05, at); beep(587, .14, .05, at + .1); buzz(60); } // sıra sende: alçak ses, kâğıt sesinin üstüne binmesin
     if (p && p.phase !== v.phase && ENDS[v.phase]) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
     if (p && p.phase === 'trump' && v.phase === 'bury' && v.swapLog.some(x => !x.fail) && v.turn !== v.you) toast(v.swapLog.filter(x => !x.fail).map(swapNote).join('. '), 6000); // ortadaki takas yazısı kalktı, okumaya vakit olsun
     if (v.disc && p && p.disc && (p.turn !== v.turn || ENDS[v.phase] && !ENDS[p.phase])) snap(); // atılan taş
@@ -326,7 +373,7 @@ else {
     const s = V.open, side = s >= 0 && pos(s) % 2 === 1, on = s >= 0 && !side && s !== V.you && V.openHand.length > 0 && !low(), el = $('open');
     if (side) {
       const all = sorted(V.openHand), k = innerWidth > innerHeight && innerHeight <= 520 ? all.length > 10 ? 3 : all.length > 5 ? 2 : 1 : 1, h = Math.ceil(all.length / k);
-      put('side', [0, 1, 2].map(i => all.slice(i * h, i * h + h)).filter(l => l.length).map(l => `<div class="col">${l.map(c => `<div class="sc" role="img" aria-label="${cname(c)}">${card(c)}</div>`).join('')}</div>`).join(''));
+      put('side', [0, 1, 2].map(i => all.slice(i * h, i * h + h)).filter(l => l.length).map(l => `<div class="col">${l.map(c => `<div class="sc" data-c="${c}" role="img" aria-label="${cname(c)}">${card(c)}</div>`).join('')}</div>`).join(''));
     } else put('side', '');
     let cap = '';
     if (s >= 0 && !side) {
@@ -387,8 +434,8 @@ else {
     const fan = (i, n) => { const a = (i - (n - 1) / 2) * Math.min(2, 13 / n); return `style="--a:${a.toFixed(2)}deg;--y:${(a * a * .0035).toFixed(3)}"`; }; // yelpaze: kenardakiler eğik ve biraz aşağıda
     const one = (c, i, l) => {
       const ok = mine && V.legal.includes(c), up = c === sel || picks.includes(c);
-      if (!pick) return `<div class="hold" ${fan(i, l.length)} role="img" aria-label="${cname(c)}">${card(c)}</div>`;
-      return `<button class="hold ${mine ? ok ? 'yes' : 'no' : dead.includes(c) ? 'no' : ''} ${c === sent ? 'sent' : up ? 'up' : ''} ${fresh.includes(c) ? 'new' : ''}" ${fan(i, l.length)} data-do="card" data-n="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}${up ? ' aria-pressed="true"' : ''}>${card(c)}</button>`;
+      if (!pick) return `<div class="hold" data-c="${c}" ${fan(i, l.length)} role="img" aria-label="${cname(c)}">${card(c)}</div>`;
+      return `<button class="hold ${mine ? ok ? 'yes' : 'no' : dead.includes(c) ? 'no' : ''} ${c === sent ? 'sent' : up ? 'up' : ''} ${fresh.includes(c) ? 'new' : ''}" ${fan(i, l.length)} data-do="card" data-n="${c}" data-c="${c}" aria-label="${cname(c)}" ${mine && !ok ? 'aria-disabled="true"' : ''}${up ? ' aria-pressed="true"' : ''}>${card(c)}</button>`;
     };
     return [cards.slice(0, half), cards.slice(half)].filter(l => l.length).map(l => `<div class="line">${l.map(one).join('')}</div>`).join('');
   }

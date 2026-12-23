@@ -145,6 +145,11 @@ button.seat.full.me { --face: linear-gradient(#8bd3f8, #46a4d9); --edge: #1c5f8a
 #t0 .card { --dy: 130%; --tr: 9deg; } #t1 .card { --dx: 130%; --tr: -12deg; } #t2 .card { --dy: -130%; --tr: -9deg; } #t3 .card { --dx: -130%; --tr: 12deg; }
 @keyframes drop { from { transform: translate(var(--dx, 0), var(--dy, 0)) rotate(var(--tr, 0deg)) scale(1.120); } }
 .slot .win { box-shadow: 0 0 0 4px var(--us), 0 7px 14px #0008; } .slot .win.them { box-shadow: 0 0 0 4px var(--them), 0 7px 14px #0008; } .slot .win.thr { box-shadow: 0 0 0 4px var(--thr), 0 7px 14px #0008; }
+/* elden masaya uçan kart: gerçek kart yerine varana kadar gizli durur */
+.fly { position: fixed; left: 0; top: 0; z-index: 15; pointer-events: none; will-change: transform; } .fly > div { position: relative; width: 100%; height: 100%; -webkit-transform-style: preserve-3d; transform-style: preserve-3d; }
+.fly .card, .fly i { position: absolute; inset: 0; -webkit-backface-visibility: hidden; backface-visibility: hidden; box-shadow: 0 0 0 .5px #0006, 0 9px 16px #0008; } .fly i { transform: rotateY(180deg); border-radius: 7px; background: var(--back) center / 100% 100%; }
+.slot[data-fly], #pile[data-fly] .heap > i:last-child { visibility: hidden; }
+
 /* el bitince kartlar alana toplanır */
 .w0 .slot .card, .w1 .slot .card, .w2 .slot .card, .w3 .slot .card { animation: collect .380s 1.050s ease-in forwards; }
 .w0 .slot { --gy: 320%; } .w1 .slot { --gx: 320%; } .w2 .slot { --gy: -320%; } .w3 .slot { --gx: -320%; }

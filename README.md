@@ -5,6 +5,7 @@ Arkadaşlarla online eşli batak, üçlü gömmeli batak, 3-5-8, pişti ve 101 o
 - `engine.js`: kart oyunlarının kuralları, puanlama, maç (best of 3), bot
 - `okey.js`, `okeyui.js`: 101 okeyin kuralları ve botu; ıstaka ve masası
 - `net.js`: çok oyunculu bağlantı. Sunucu yok; mesajlar herkese açık MQTT aktarıcılarından (EMQX, HiveMQ, shiftr.io) oda anahtarıyla şifreli geçer. Oyunu oyunculardan birinin cihazı yürütür, bağlantısı koparsa yedeği tutan başka bir cihaz devralır.
+- `kagit.js`: kart atma sesi
 - `voice.js`, `ses.js`: sesli sohbet
 - `app.js`, `style.css`, `index.html`: arayüz
 - `kartlar.webp`: resimli kartlar
