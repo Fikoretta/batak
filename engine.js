@@ -1,9 +1,10 @@
-/* Oyun motoru: eşli batak, üçlü gömmeli batak, 3-5-8 ve pişti. Kurallar, puanlama, bot. Ağ ve arayüzden habersizdir.
+/* Oyun motoru: eşli batak, üçlü gömmeli batak, 3-5-8 ve pişti; 101 okeyin kuralları okey.js'te. Ağ ve arayüzden habersizdir.
    Kart: 0..51, takım = kart/13 (0 maça, 1 kupa, 2 sinek, 3 karo), değer = kart%13 (0 = 2'li ... 9 = vale ... 12 = As)
    Koltuk: 0..n-1, sıra +1 yönünde döner (herkesin sağındaki).
-   Taraf: 4 ve 2 kişilikte koltuk%2 (karşılıklı oturanlar ortak), 3 kişilikte herkes kendi başına. */
+   Taraf: 4 ve 2 kişilikte koltuk%2 (karşılıklı oturanlar ortak); 3 kişilikte ve tek oynanan okeyde herkes kendi başına. */
 (function (root) {
   'use strict';
+  const Okey = root.Okey;
 
   const BOT_NAMES = ['Bot Cem', 'Bot Ece', 'Bot Can', 'Bot Su'];
   // opts: masa ayarlarında sorulanlar; cfg: o oyunun varsayılanları
@@ -11,7 +12,8 @@
     esli: { name: 'Eşli batak', opts: ['target', 'bo', 'lock'], cfg: { target: 61, bo: 3 } },
     gomme: { name: 'Gömmeli batak', opts: ['target', 'bo'], cfg: { target: 31, bo: 1 } },
     u358: { name: '3-5-8', opts: ['hands'], cfg: {} },
-    pisti: { name: 'Pişti', opts: ['pk', 'bluff', 'by', 'bo'], cfg: { bo: 1 } }
+    pisti: { name: 'Pişti', opts: ['pk', 'bluff', 'by', 'bo'], cfg: { bo: 1 } },
+    okey: { name: '101 okey', opts: ['eq', 'kat'], cfg: {} }
   };
   const CFG_CHOICES = {
     target: [31, 51, 61, 81, 101], // bir parti bu puanda biter
@@ -20,25 +22,28 @@
     hands: [4, 8, 12, 16, 20, 24], // 3-5-8 kaç el sürer
     pk: [4, 2],                 // pişti kaç kişi: 4 eşli, 2 karşılıklı
     bluff: [0, 1],              // pişti blöflü mü
-    by: [0, 1]                  // pişti neye göre biter: 0 puan, 1 el sayısı
+    by: [0, 1],                 // pişti neye göre biter: 0 puan, 1 el sayısı
+    eq: [0, 1],                 // okey 0 tek, 1 eşli
+    kat: [0, 1]                 // okey katlamalı mı: her açan öncekinden fazlasıyla açar
   };
-  // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter
-  const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50] };
-  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, time: 0, pt: 101, ph: 5 };
+  // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter; oh: okey kaç el
+  const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50], oh: [1, 30] };
+  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, eq: 0, kat: 0, time: 0, pt: 101, ph: 5, oh: 5 };
   const LADDER = [31, 51, 61, 81, 101, 111]; // 1-1 olunca son parti bir üst basamağa oynanır
   const MIN_BID = 8, MIN_DEF = 2; // en düşük ihale; ihaleyi almayan taraf en az 2 el almalı
-  const ACTING = ['bid', 'trump', 'bury', 'give', 'play', 'claim'], MOVES = [...ACTING, 'bluff'];
+  const ACTING = ['bid', 'trump', 'bury', 'give', 'play', 'claim', 'draw'], MOVES = [...ACTING, 'bluff', 'take', 'back', 'open', 'lay', 'disc'];
   const JACK = 9;
 
   const suit = c => Math.floor(c / 13);
   const rank = c => c % 13;
   const next = (s, n = 4) => (s + 1) % n;
   const mate = s => (s + 2) % 4;
-  const seats = cfg => cfg.mode === 'pisti' ? cfg.pk : cfg.mode === 'esli' ? 4 : 3;
+  const seats = cfg => cfg.mode === 'pisti' ? cfg.pk : cfg.mode === 'esli' || cfg.mode === 'okey' ? 4 : 3;
   const N = st => st.players.length;
-  const sideOf = (s, n) => n === 3 ? s : s % 2;
-  const side = (st, s) => sideOf(s, N(st));
-  const sides = st => N(st) === 3 ? 3 : 2;
+  const alone = cfg => seats(cfg) === 3 || cfg.mode === 'okey' && !cfg.eq; // herkes kendi hesabına
+  const sideOf = (cfg, s) => alone(cfg) ? s : s % 2;
+  const side = (st, s) => sideOf(st.cfg, s);
+  const sides = st => alone(st.cfg) ? N(st) : 2;
   const zeros = n => Array(n).fill(0);
 
   function randInt(n) { // yansız rastgele tam sayı
@@ -89,7 +94,7 @@
   const up = t => LADDER.find(x => x > t) || t + 10;
   const base = cfg => cfg.mode === 'pisti' ? cfg.pt : cfg.target;
   const goal = st => st.cfg.bo === 3 && st.parts.filter(p => p === 1).length > 1 ? up(base(st.cfg)) : base(st.cfg);
-  const handCap = cfg => cfg.mode === 'u358' ? cfg.hands : cfg.mode === 'pisti' && cfg.by ? cfg.ph : 0; // el sayısıyla biten oyun kaç el; 0: puanla biter
+  const handCap = cfg => cfg.mode === 'u358' ? cfg.hands : cfg.mode === 'okey' ? cfg.oh : cfg.mode === 'pisti' && cfg.by ? cfg.ph : 0; // el sayısıyla biten oyun kaç el; 0: puanla biter
 
   const bidStart = st => next(st.dealer, N(st));
   const perHand = st => N(st) === 4 ? 13 : 16; // bataklarda kişi başı kart ve el sayısı
@@ -111,6 +116,7 @@
     });
     st.tk++;
     if (mode === 'pisti') return dealPisti(st);
+    if (mode === 'okey') return Okey.deal(st);
     const d = shuffled(), per = perHand(st);
     st.hands = st.players.map((_, i) => d.slice(i * per, i * per + per).sort(byCard));
     st.kitty = d.slice(n * per);
@@ -253,7 +259,7 @@
     st.score = st.score.map((x, i) => x + r.delta[i]);
     st.result = r; st.history.push({ ...info, tricks: r.tricks, delta: r.delta });
     st.phase = 'handEnd';
-    const max = Math.max(...st.score), w = st.score.indexOf(max), alone = st.score.filter(x => x === max).length === 1;
+    const max = (st.cfg.mode === 'okey' ? Math.min : Math.max)(...st.score), w = st.score.indexOf(max), alone = st.score.filter(x => x === max).length === 1;
     if (!alone) return; // başta eşitlik: bir el daha
     const cap = handCap(st.cfg); if (cap) { if (st.history.length >= cap) { st.winner = w; st.phase = 'gameEnd'; } return; }
     if (max < goal(st)) return;
@@ -420,6 +426,7 @@
     return move(st, s, a);
   }
   function move(st, s, a) {
+    if (st.cfg.mode === 'okey') return Okey.move(st, s, a);
     switch (a.t) {
       case 'bid': return bid(st, s, a.n);
       case 'trump': return pickTrump(st, s, a.s);
@@ -450,8 +457,9 @@
       declarer: st.declarer, trick: st.trick, last: st.last, won: st.won, broken: st.broken, result: st.result,
       hand: you >= 0 ? st.hands[you] : [], tgt: st.tgt,
       actor: actor(st), open: openSeat(st), openHand: openSeat(st) >= 0 ? st.hands[openSeat(st)] : [],
-      legal: you >= 0 && st.phase === 'play' && actor(st) === you ? legalFor(st, st.turn) : [] // sıradaki elden oynanabilenler
+      legal: st.cfg.mode !== 'okey' && you >= 0 && st.phase === 'play' && actor(st) === you ? legalFor(st, st.turn) : [] // sıradaki elden oynanabilenler
     });
+    if (st.cfg.mode === 'okey') return Object.assign(v, Okey.view(st, you));
     if (!pisti) Object.assign(v, {
       kittyN: st.kitty.length, kittyUp: st.phase === 'show' ? st.kitty : null, dead: st.turn === you ? deadCards(st) : [], got: you >= 0 && you === st.declarer ? st.got : [], // yerden gelenleri yalnız kozcu bilir
       swaps: st.swaps, swapLog: st.swapLog.filter(x => you >= 0 && (x.f === you || x.t === you)) // takası yalnız veren ile alan görür
@@ -485,6 +493,7 @@
     return { s: b, p: bp };
   }
   function botAction(st, s) {
+    if (st.cfg.mode === 'okey') return Okey.bot(st, s);
     const hand = st.hands[s];
     if (st.phase === 'bid') {
       const four = N(st) === 4, est = bestTrump(hand).p + (four ? 3.2 : 3.6), want = st.high ? st.high.n + 1 : MIN_BID;
@@ -558,7 +567,7 @@
   }
 
   /* ---- zaman akışı: botlar, el toplama, sonraki el, kopan oyuncular ---- */
-  const waitFor = st => st.phase === 'partEnd' ? 9000 : st.phase === 'handEnd' ? st.cfg.mode === 'pisti' ? 7000 : 5000 : 0; // sonuç bu kadar görünür, sonra el kendiliğinden dağıtılır
+  const waitFor = st => st.phase === 'partEnd' ? 9000 : st.phase === 'handEnd' ? { pisti: 7000, okey: 10000 }[st.cfg.mode] || 5000 : 0; // sonuç bu kadar görünür, sonra el kendiliğinden dağıtılır
   class Runner {
     constructor(st, online, offlineSince) { this.st = st; this.online = online; this.offlineSince = offlineSince; this.tk = -1; this.since = 0; }
     // Durum değiştiyse true döner.
@@ -575,6 +584,7 @@
       else {
         const late = st.cfg.time && el >= st.cfg.time * 1000, gone = !this.online(p.cid) && el >= 1000 && now - this.offlineSince(p.cid) >= 30000;
         if (!late && !gone) return false;
+        if (!gone && st.cfg.mode === 'okey') { move(st, st.turn, Okey.idle(st, st.turn)); return true; }
       }
       move(st, actor(st), botAction(st, st.turn)); return true;
     }
@@ -587,7 +597,7 @@
   }
 
   root.Engine = {
-    GAMES, CFG_CHOICES, NUMS, MIN_BID, MOVES, base, handCap, bluff, answer, locked, takeKitty, ACTING, suit, rank, next, sideOf, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
+    GAMES, CFG_CHOICES, NUMS, MIN_BID, MOVES, base, handCap, bluff, answer, locked, takeKitty, ACTING, suit, rank, next, sideOf, alone, settle, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
     bid, pickTrump, bury, give, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
   };
 })(typeof self !== 'undefined' ? self : globalThis);

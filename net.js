@@ -122,15 +122,15 @@
     }
     async start() {
       const base = await crypto.subtle.importKey('raw', enc.encode(this.code), 'PBKDF2', false, ['deriveBits']);
-      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v6') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v7') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
       this.key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
       this.me = await identity(this.profile);
       if (this.dead) return;
-      this.saveKey = 'oda6' + (this.profile || '') + '.' + this.code;
+      this.saveKey = 'oda7' + (this.profile || '') + '.' + this.code;
       const sv = store.get(this.saveKey);
       this.saved = sv && Date.now() - sv.at < 864e5 && sv.st ? sv : null;
       if (!this.create && !this.saved) { // önceki sürümde kurduğu masanın linki: oyun taşınamaz ama aynı kodla yeni masa açılır
-        const k = 'oda5' + (this.profile || '') + '.' + this.code, old = store.get(k);
+        const k = 'oda6' + (this.profile || '') + '.' + this.code, old = store.get(k);
         if (old) store.del(k);
         if (old && old.st && old.st.owner === this.me.cid && Date.now() - old.at < 864e5) this.create = true;
       }
@@ -245,6 +245,7 @@
           this.backup = { st: m.st, ep: m.ep, iid: m.i };
           store.set(this.saveKey, { st: m.st, ep: m.ep, at: now, host: false });
         }
+        if (this.role !== 'host' && this.host && this.host.iid === m.i) this.host.dep = this.me.cid; // yedek bana geldiyse sorumlu benim, duyuruyu bekleme
         if (m.take && this.role !== 'host' && !document.hidden) this.takeover();
       }
     }
@@ -260,7 +261,7 @@
       this.t0 = Date.now(); // bundan önceki kopmaları sayma
       this.runner = new E.Runner(this.st, c => this.online(c), c => Math.max(this.t0, this.seen[c] ? this.seen[c].at : 0));
       this.host = { cid: this.me.cid, iid: this.iid, ep: this.ep, pub: this.me.pub, at: Date.now() };
-      this.onl = '';
+      this.onl = ''; this.bkTo = null;
     }
     holding(now) { // uyanınca ya da bağlantı yokken oyunu ilerletme: başkası devralmış olabilir
       return now < this.yieldUntil || !this.live(now) || this.lastEcho < this.wokeAt || now - Math.max(this.wokeAt, this.echoStart || 0) < T.hold && this.wokeAt > 0;
@@ -285,7 +286,7 @@
       return this.dep = all.find(good) || (on(this.dep) ? this.dep : all.find(on)) || null; // ekranı açık olan yoksa arka plandaki
     }
     sendBackup(take) {
-      const d = this.deputy();
+      const d = this.bkTo = this.deputy();
       if (d) this.send({ t: 'backup', i: this.iid, ep: this.ep, st: this.st, take: take ? 1 : 0 }, { cid: d, pub: this.pubs[d] });
       return d;
     }
@@ -298,6 +299,7 @@
       if (!this.st.members[from] && Object.keys(this.st.members).length >= 16) return;
       if (E.join(this.st, from, name, this.pubs[from])) { this.onl = this.onlKey(); this.changed(); return; }
       this.checkOnline();
+      if (this.deputy() !== this.bkTo) this.sendBackup(); // yedeği tutacak kişi değişti: hemen eline geçsin, yoksa kopunca kimse devralamaz
       if ((m.ep !== this.ep || m.sv !== this.st.sv) && now - (this.sentView[from] || 0) > 500) this.sendView(from);
       if (from === this.deputy() && m.bk !== this.ep + '.' + this.st.sv && now - (this.sentBk || 0) > 1000) { this.sentBk = now; this.sendBackup(); }
     }
@@ -427,7 +429,7 @@
       this.runner = new E.Runner(this.st, () => true, () => 0);
       if (!old) E.act(this.st, 'me', { t: 'start' }, () => true);
     }
-    static key(profile) { return 'solo6' + (profile || ''); }
+    static key(profile) { return 'solo7' + (profile || ''); }
     static saved(profile) { const s = store.get(Solo.key(profile)); return s && s.st && s.st.phase !== 'gameEnd' && Date.now() - s.at < 864e5 ? s.st : null; } // sayfa kapanırsa antrenman kaldığı yerden sürer
     start() { this.push(); this.timer = setInterval(() => { if (this.runner.step(Date.now())) this.push(); }, 200); this.onstart && this.onstart(); }
     push() { this.st.sv++; store.set(this.key, { st: this.st, at: Date.now() }); const v = structuredClone(E.view(this.st, 'me', () => true)); v.left = this.runner.left(Date.now()); v.at = Date.now(); this.v = v; this.onview(v); }

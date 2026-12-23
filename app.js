@@ -75,7 +75,7 @@ else {
     <path d="M57 42c-7-12 7-18 0-32M73 44c-7-12 7-18 0-32" stroke="#fff4" stroke-width="4" fill="none" stroke-linecap="round"/></svg>
     <div class="fan4">${[12, 24, 36, 48].map((c, i) => `<i style="--a:${i * 15 - 24}deg">${card(c)}</i>`).join('')}</div>`;
 
-  const gamePick = (cur, on) => `<div class="seg games" role="group" aria-label="Hangi oyun">${MODES.map(m => `<button type="button" data-do="mode" data-m="${m}" aria-pressed="${m === cur}" ${on ? '' : 'disabled'}><b>${GAMES[m].name}</b><small>${{ esli: '4 kişi, ortaklı', gomme: '3 kişi, ihaleli', u358: '3 kişi, ihalesiz', pisti: '2 ya da 4 kişi' }[m]}</small></button>`).join('')}</div>`;
+  const gamePick = (cur, on) => `<div class="seg games" role="group" aria-label="Hangi oyun">${MODES.map(m => `<button type="button" data-do="mode" data-m="${m}" aria-pressed="${m === cur}" ${on ? '' : 'disabled'}><b>${GAMES[m].name}</b><small>${{ esli: '4 kişi, ortaklı', gomme: '3 kişi, ihaleli', u358: '3 kişi, ihalesiz', pisti: '2 ya da 4 kişi', okey: '4 kişi, tek ya da eşli' }[m]}</small></button>`).join('')}</div>`;
   function home(code) {
     const old = Solo.saved(profile);
     show('home', `<div class="home"><div class="art">${ART}</div><form class="form" id="f" autocomplete="off">
@@ -126,9 +126,12 @@ else {
     if (v.phase === 'lobby') return;
     if (p && (p.trick && v.trick.length > p.trick.length || p.pile && v.pile && v.pile.length > p.pile.length || v.claim && !(p && p.claim))) snap();
     if (v.take && v.take.bonus && !(p && p.take)) { [523, 659, 784, 1047].forEach((f, i) => beep(f, .14, .14, i * .08)); buzz(120); }
-    if (v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
+    const same = v.cfg.mode === 'okey' && p && p.you === v.you && p.actor === v.you && E.ACTING.includes(p.phase); // okeyde bir sırada çok hamle var, bir kez haber ver
+    if (!same && v.actor === v.you && E.ACTING.includes(v.phase) && !(p && p.tk === v.tk)) { beep(660, .12, .1, .05); beep(880, .16, .1, .17); buzz(60); }
     if (p && p.phase !== v.phase && ENDS[v.phase]) [523, 659, 784].forEach((f, i) => beep(f, .2, .12, i * .13));
     if (p && p.phase === 'trump' && v.phase === 'bury' && v.swapLog.some(x => !x.fail) && v.turn !== v.you) toast(v.swapLog.filter(x => !x.fail).map(swapNote).join('. '), 6000); // ortadaki takas yazısı kalktı, okumaya vakit olsun
+    if (v.disc && p && p.disc && (p.turn !== v.turn || ENDS[v.phase] && !ENDS[p.phase])) snap(); // atılan taş
+    if (v.ev && !(p && p.ev && p.ev.no === v.ev.no) && v.history.length === (p ? p.history.length : -1)) toast(`${v.ev.s === v.you ? 'Sen' : nm(v.ev.s)}: ${v.ev.why === 'okey' ? 'okey' : 'işlek taş'} atıldı, 101 ceza`, 3500);
     if (v.downSeen && !(p && p.downSeen)) toast('Alttaki kapalı kartlar: ' + v.downSeen.map(cname).join(', '), 5000);
   }
   function onstatus(s) { status = s; banner(); }
@@ -147,27 +150,28 @@ else {
       if (screen === 'wait' && $('waitmsg')) $('waitmsg').textContent = status === 'nohost' ? 'Masa aranıyor…' : 'Masaya bağlanılıyor…';
     }
     if (html.banner !== t) { html.banner = t; $('banner').innerHTML = t ? `<div>${t}</div>` : ''; }
-    $('banner').className = screen === 'table' ? 'up' : '';
+    $('banner').className = onTable() ? 'up' : '';
   }
 
   /* ---- koltuklar ve taraflar ---- */
   const mode = () => V.cfg.mode, NP = () => V.players.length, base = () => Math.max(0, V.you);
   const PLACE = { 4: [0, 1, 2, 3], 3: [0, 1, 3], 2: [0, 2] }; // ekrandaki yer: 0 alt (ben), 1 sağ, 2 karşı, 3 sol
   const pos = s => PLACE[NP()][(s - base() + NP()) % NP()];
-  const sd = s => E.sideOf(s, NP());
-  const order = () => NP() === 3 ? [0, 1, 2].map(i => (base() + i) % 3) : [sd(base()), 1 - sd(base())]; // önce benim tarafım
-  const cls = t => ['us', 'them', 'thr'][order().indexOf(t)], tm = s => cls(sd(s));
+  const onTable = () => screen === 'table' || screen === 'okey', alone = () => E.alone(V.cfg); // alone: ortaklık yok
+  const sd = s => E.sideOf(V.cfg, s);
+  const order = () => alone() ? V.players.map((_, i) => (base() + i) % NP()) : [sd(base()), 1 - sd(base())]; // önce benim tarafım
+  const cls = t => ['us', 'them', 'thr', 'fou'][order().indexOf(t)], tm = s => cls(sd(s));
   const nm = s => V.players[s] ? V.players[s].name : '?';
   // Tarafın adı. Eşlide eşlerin baş harfleri (Ayhan ile Su: A-S); iki takım aynı çıkarsa ikişer harf. Tek oynananda oyuncunun adı.
   const short = (t, n) => [t, t + 2].map(s => [...nm(s).replace(/^Bot /, '')].slice(0, n).map((c, i) => i ? c : c.toLocaleUpperCase('tr')).join('')).join('-');
-  const label = t => NP() === 4 ? short(t, short(0, 1) === short(1, 1) ? 2 : 1) : nm(t).replace(/^Bot /, '');
+  const label = t => NP() === 4 && !alone() ? short(t, short(0, 1) === short(1, 1) ? 2 : 1) : nm(t).replace(/^Bot /, '');
   const sgn = n => n > 0 ? '+' + n : String(n).replace('-', '−');
   const handNo = () => V.history.length + (V.result ? 0 : 1);
 
   /* ---- çizim ---- */
   function render() {
     if (!V) return;
-    if (V.phase === 'lobby') lobby(); else table();
+    if (V.phase === 'lobby') lobby(); else if (mode() === 'okey') okeyTable(); else table();
     drawSheet(); banner();
   }
   const segs = (t, list, long) => `<div class="opt ${long ? 'long' : ''}"><span>${t}</span><div class="seg" role="group" aria-label="${t}">${list}</div></div>`;
@@ -177,7 +181,7 @@ else {
     show('lobby', `<div class="lobby"><div class="top"><div><small>Oda kodu</small><br><b>${room.code}</b></div><button data-do="ask-leave">Çık</button></div>
       <div class="row"><button class="go" data-do="share">Linki arkadaşlarına gönder</button></div><div id="lvoice"></div><div id="game"></div>
       <div><div class="seats" id="seats"></div></div><p class="note" id="lnote"></p><div id="lstand"></div>
-      <div id="lstart"></div><h2>Masa ayarları</h2><div class="opts" id="opts"></div><div id="opt"></div><div id="oph"></div><div id="otime"></div><div id="mine"></div><button class="quiet" data-do="rules">Oyunun kurallarını oku</button></div>`);
+      <div id="lstart"></div><h2>Masa ayarları</h2><div class="opts" id="opts"></div><div id="opt"></div><div id="oph"></div><div id="ooh"></div><div id="otime"></div><div id="mine"></div><button class="quiet" data-do="rules">Oyunun kurallarını oku</button></div>`);
     const area = ['d', 'r', 't', 'l'], A = V.admin, n = NP(), c = V.cfg;
     put('game', gamePick(mode(), A));
     put('seats', V.players.map((_, i) => {
@@ -186,7 +190,7 @@ else {
         : `<button class="seat ${tm(s)}" data-do="sit" data-n="${s}"><b>Boş</b><small>${V.you >= 0 ? 'buraya geç' : 'otur'}</small></button>`;
       const bot = A && s !== V.you && (!x || x.bot || !x.on) ? `<button data-do="${x && x.bot ? 'unbot' : 'bot'}" data-n="${s}">${x && x.bot ? 'Botu kaldır' : 'Bot koy'}</button>` : '';
       return `<div class="wrapbot" style="grid-area:${area[pos(s)]}">${b}${bot}</div>`;
-    }).join('') + `<div class="mid">${n === 4 ? 'Karşılıklı<br>oturanlar ortak' : 'Herkes<br>kendine oynar'}</div>`);
+    }).join('') + `<div class="mid">${n === 4 && !alone() ? 'Karşılıklı<br>oturanlar ortak' : 'Herkes<br>kendine oynar'}</div>`);
     const people = V.players.filter(x => x && !x.bot && x.on).length, empty = V.players.filter(x => !x || (!x.bot && !x.on)).length;
     const full = V.players.every(x => x && !x.bot && x.on);
     put('lnote', `${V.you < 0 && full ? 'Masa dolu, izliyorsun. Oturanlardan biri yerini sana verebilir.' : 'Yer değiştirmek için bir koltuğa dokun.'}${V.watchers.length ? ' İzleyenler: ' + esc(V.watchers.map(w => w.name).join(', ')) + '.' : ''}`);
@@ -199,12 +203,13 @@ else {
     const OPT = {
       pk: () => o('pk', 'Kaç kişi', ['4, ortaklı', '2']), bluff: () => o('bluff', 'Blöf', ['Yok', 'Blöflü']), hands: () => o('hands', 'Kaç el oynanır', null, 1), by: () => o('by', 'Neye göre biter', ['Puan', 'El sayısı']), target: () => o('target', 'Parti kaçta biter', null, 1),
       bo: () => E.handCap(c) ? '' : o('bo', 'Maç', ['Best of 3', 'Tek parti']) + (c.bo === 3 ? `<p class="note">${n === 3 ? 'İki oyuncu birer parti alırsa sonraki parti' : '1-1 olursa son parti'} ${E.up(E.base(c))} puana oynanır.</p>` : ''),
+      eq: () => o('eq', 'Nasıl oynanır', ['Tek', 'Eşli']), kat: () => o('kat', 'El açma', ['Hep 101', 'Katlamalı']) + (c.kat ? '<p class="note">Her açan, rakiplerin en yüksek açışından en az 1 fazlasıyla açar.</p>' : ''),
       lock: () => o('lock', 'Koz ne zaman çekilir', ['Her an', 'Çakılınca'])
     };
     put('opts', GAMES[c.mode].opts.map(k => OPT[k]()).join(''));
     const P = c.mode === 'pisti';
-    numBox('pt', P && !c.by, 'Kaç puanda biter'); numBox('ph', P && c.by, 'Kaç el oynanır'); numBox('time', true, 'Hamle süresi, saniye', '0 yazarsan süre olmaz');
-    put('mine', tapOpt());
+    numBox('pt', P && !c.by, 'Kaç puanda biter'); numBox('ph', P && c.by, 'Kaç el oynanır'); numBox('oh', c.mode === 'okey', 'Kaç el oynanır'); numBox('time', true, 'Hamle süresi, saniye', '0 yazarsan süre olmaz');
+    put('mine', c.mode === 'okey' ? '' : tapOpt());
   }
   // Elle yazılan ayarlar: yazarken kutu bozulmaz, yazma durunca masaya bildirilir.
   const numT = {};
@@ -224,36 +229,42 @@ else {
   }
   const flushNums = () => { for (const k in numT) if (numT[k]) setNum(k, true); };
   let tableN = 0;
-  function table() {
-    if (tableN !== NP() && screen === 'table') screen = ''; // koltuk sayısı değişti: eski isimler kalmasın
-    tableN = NP(); show('table', `<div class="table"><div class="bar"><button class="score" id="score" data-do="score" aria-label="Skor tablosu"></button><div class="deal" id="deal"></div>
-      <button class="icon mic" id="mic" data-do="mic" aria-label="Sesli sohbet"></button><button class="icon" data-do="say" aria-label="Laf at"><svg viewBox="0 0 24 24" width="24" height="24" style="vertical-align:-6px"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 5v-5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button><button class="icon" data-do="menu" aria-label="Menü">≡</button></div><div id="ears"></div><div id="open"></div>
-      <div class="felt" id="felt"><div id="fans"></div><div id="side"></div><div id="pile"></div>${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div><div id="t${p}" class="slot"></div>`).join('')}<div id="mid"></div></div><div class="hand" id="hand"></div></div>`);
-    const M = mode(), n = NP(), cap = E.handCap(V.cfg), dots = V.cfg.bo === 3 && !cap, T = V.trump, D = V.declarer;
-    $('score').className = 'score' + (n === 4 ? '' : ' names') + (n === 3 ? ' three' : '');
-    put('score', order().map(t => `<span class="${cls(t)}"><em>${esc(label(t))}</em><b>${sgn(V.score[t])}</b>${dots ? `<i class="won">${'<u></u>'.repeat(V.parts[t])}${'<s></s>'.repeat(2 - V.parts[t])}</i>` : ''}</span>`).join(''));
-    const koz = T >= 0 ? ico(T) + `<span class="note">${SUIT[T]}</span>` : '';
-    put('deal', M === 'pisti' ? `${cap ? `${handNo()}. el / ${cap}` : 'Destede'}<br><b>${V.deckN}</b>` : M === 'u358' ? `${handNo()}. el / ${cap}<br><b>${koz}</b>`
-      : D < 0 ? `İhale${V.high ? `<br><b>${V.high.n}</b>` : ''}` : `${esc(nm(D))}<br><b>${V.high.n} ${koz}</b>`);
-
+  const BAR = `<div class="bar"><button class="score" id="score" data-do="score" aria-label="Skor tablosu"></button><div class="deal" id="deal"></div>
+      <button class="icon mic" id="mic" data-do="mic" aria-label="Sesli sohbet"></button><button class="icon" data-do="say" aria-label="Laf at"><svg viewBox="0 0 24 24" width="24" height="24" style="vertical-align:-6px"><path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 5v-5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg></button><button class="icon" data-do="menu" aria-label="Menü">≡</button></div><div id="ears"></div>`;
+  function topBar(deal) {
+    const o = order(), dots = V.cfg.bo === 3 && !E.handCap(V.cfg);
+    $('score').className = 'score' + (o.length > 2 || NP() !== 4 ? ' names' : '') + (o.length > 2 ? ' three' : '') + (o.length > 3 ? ' four' : '');
+    put('score', o.map(t => `<span class="${cls(t)}"><em>${esc(label(t))}</em><b>${sgn(V.score[t])}</b>${dots ? `<i class="won">${'<u></u>'.repeat(V.parts[t])}${'<s></s>'.repeat(2 - V.parts[t])}</i>` : ''}</span>`).join(''));
+    put('deal', deal);
     const mic = $('mic'); mic.hidden = !voice; mic.className = 'icon mic ' + micCls(); put('mic', MIC + (voice && !voice.on && Object.keys(voice.peers).length ? '<em></em>' : ''));
     put('ears', ears().map(e => `<span class="${voice.talking(e.cid) ? 'talk' : ''}">${MIC} ${e.name} de seste</span>`).join(''));
-    const op = V.open >= 0 && V.openHand.length ? pos(V.open) : 0, winner = V.phase !== 'trickEnd' ? -1 : M !== 'pisti' ? V.turn : V.take ? V.take.s : -1;
-    $('felt').className = `felt ${V.take && V.take.kind ? 'slow' : ''} ${op % 2 ? 'o' + op : ''} ${winner >= 0 ? 'w' + pos(winner) : ''}`;
-    put('fans', V.players.map((x, s) => { const p = pos(s), k = s === V.open ? 0 : x.n; return p ? `<div class="fan f${p}">${Array.from({ length: k }, (_, i) => `<i style="--i:${((i - (k - 1) / 2) * Math.min(1, 13 / k)).toFixed(1)}"></i>`).join('')}</div>` : ''; }).join(''));
-
-    for (let s = 0; s < n; s++) {
-      const p = pos(s), x = V.players[s], active = V.turn === s && E.ACTING.includes(V.phase), el = $('p' + p);
+  }
+  function plates(info) { // isim, durum, süre çubuğu, laf
+    V.players.forEach((x, s) => {
+      const p = pos(s), active = V.turn === s && E.ACTING.includes(V.phase), el = $('p' + p);
       el.className = `plate p${p} ${tm(s)} ${active ? 'turn' : ''} ${x.on ? '' : 'off'} ${talks(x) ? 'talk' : ''}`;
       let tag = '';
       if (V.phase === 'bid' && V.bids[s] !== null) tag = V.bids[s] === 0 ? '<div class="tag pas">Pas</div>' : `<div class="tag">${V.bids[s]}</div>`;
       const sit = V.you < 0 && (x.bot || !x.on) ? `<button data-do="sit" data-n="${s}">Otur</button>` : '';
       put('p' + p, `<div class="name"><b>${voice && x.cid && voice.has(x.cid) ? `<span class="vo ${voice.muted(x.cid) ? 'muted' : ''}">${MIC}</span>` : ''}${esc(x.name)}</b>${!x.on ? 'bağlantı yok' : info(s)}${active && dead.ms ? `<i data-tk="${dead.tk}" style="animation-duration:${dead.ms}ms!important"></i>` : ''}</div>${tag}${sit}${says[s] ? `<div class="say">${esc(says[s].t)}</div>` : ''}`);
       runBar(el.querySelector('.name i'));
-      const t = V.trick.find(t => t.s === s);
-      put('t' + p, t ? card(t.c, winner === s ? 'win ' + tm(s) : '') : '');
-    }
-    pile(); openHand(); middle(); hand();
+    });
+  }
+  const okeyUI = OkeyUI({ $, put, esc, toast, nm, pos, tm, handNo, view: () => V, act: a => act(a), top: topBar, plates });
+  function okeyTable() { if (screen !== 'okey') okeyUI.reset(); show('okey', `<div class="table ok">${BAR}${okeyUI.HTML}</div>`); okeyUI.render(); }
+  function table() {
+    if (tableN !== NP() && screen === 'table') screen = ''; // koltuk sayısı değişti: eski isimler kalmasın
+    tableN = NP(); show('table', `<div class="table">${BAR}<div id="open"></div>
+      <div class="felt" id="felt"><div id="fans"></div><div id="side"></div><div id="pile"></div>${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div><div id="t${p}" class="slot"></div>`).join('')}<div id="mid"></div></div><div class="hand" id="hand"></div></div>`);
+    const M = mode(), cap = E.handCap(V.cfg), T = V.trump, D = V.declarer, koz = T >= 0 ? ico(T) + `<span class="note">${SUIT[T]}</span>` : '';
+    topBar(M === 'pisti' ? `${cap ? `${handNo()}. el / ${cap}` : 'Destede'}<br><b>${V.deckN}</b>` : M === 'u358' ? `${handNo()}. el / ${cap}<br><b>${koz}</b>`
+      : D < 0 ? `İhale${V.high ? `<br><b>${V.high.n}</b>` : ''}` : `${esc(nm(D))}<br><b>${V.high.n} ${koz}</b>`);
+    const op = V.open >= 0 && V.openHand.length ? pos(V.open) : 0, winner = V.phase !== 'trickEnd' ? -1 : M !== 'pisti' ? V.turn : V.take ? V.take.s : -1;
+    $('felt').className = `felt ${V.take && V.take.kind ? 'slow' : ''} ${op % 2 ? 'o' + op : ''} ${winner >= 0 ? 'w' + pos(winner) : ''}`;
+    put('fans', V.players.map((x, s) => { const p = pos(s), k = s === V.open ? 0 : x.n; return p ? `<div class="fan f${p}">${Array.from({ length: k }, (_, i) => `<i style="--i:${((i - (k - 1) / 2) * Math.min(1, 13 / k)).toFixed(1)}"></i>`).join('')}</div>` : ''; }).join(''));
+
+    plates(info);
+    V.players.forEach((_, s) => { const t = V.trick.find(t => t.s === s); put('t' + pos(s), t ? card(t.c, winner === s ? 'win ' + tm(s) : '') : ''); });    pile(); openHand(); middle(); hand();
   }
   // Süre çubuğu: sayfa yeniden çizilse de kaldığı yerden aksın.
   const runBar = b => { if (b && !b.style.animationDelay) b.style.animationDelay = (dead.at - Date.now()) + 'ms'; };
@@ -283,8 +294,8 @@ else {
   // Koltukta oturmadığı hâlde seste olanlar: kim dinliyor, herkes bilsin.
   const ears = () => !voice ? [] : Object.keys(voice.peers).filter(c => !V.players.some(x => x && x.cid === c)).map(c => ({ cid: c, name: esc((V.watchers.find(w => w.cid === c) || { name: 'Tanınmayan biri' }).name) }));
   function levels() { // konuşanın adı parlar
-    if (V && screen === 'table' && ears().length) render();
-    if (V && screen === 'table') V.players.forEach((x, s) => { const el = $('p' + pos(s)); if (el) el.classList.toggle('talk', talks(x)); });
+    if (V && onTable() && ears().length) render();
+    if (V && onTable()) V.players.forEach((x, s) => { const el = $('p' + pos(s)); if (el) el.classList.toggle('talk', talks(x)); });
   }
   const low = () => V.you < 0 && V.open === 0 && V.openHand.length > 0; // izleyicide alttaki koltuğun açık eli altta durur
 
@@ -375,7 +386,7 @@ else {
     const auto = t => `<p class="auto">${t}<i data-tk="${dead.tk}" style="animation-duration:${dead.ms || 1}ms!important"></i></p>`; // kimsenin dokunması gerekmez
     if (sheet === 'menu') h = `<h2>Menü</h2>${solo ? '' : `<p>Oda kodu: <b>${room.code}</b></p><button data-do="share">Linki gönder</button>`}
       <button data-do="score">Skor tablosu</button><button data-do="rules">Kurallar</button>
-      ${tapOpt()}<button data-do="mute" aria-pressed="${pref.mute}">Ses ve titreşim: ${pref.mute ? 'kapalı' : 'açık'}</button>
+      ${V && mode() === 'okey' ? '' : tapOpt()}<button data-do="mute" aria-pressed="${pref.mute}">Ses ve titreşim: ${pref.mute ? 'kapalı' : 'açık'}</button>
       ${voice && voice.on ? '<button data-do="mic-off">Sesli sohbetten çık</button>' : ''}${!solo && V && V.admin ? '<button data-do="ask-end">Oyunu bitir, masaya dön</button>' : ''}<button data-do="ask-leave">Masadan kalk</button>${close}`;
     else if (sheet === 'ask-leave') h = `<h2>Masadan kalkıyor musun?</h2><p>${solo ? 'Antrenman biter.' : V && V.phase !== 'lobby' ? 'Yerine bot oturur. Linkten geri gelip yerine yeniden oturabilirsin.' : 'Koltuğun boşalır.'}</p><button class="go" data-do="leave">Masadan kalk</button><button data-do="close">Kal</button>`;
     else if (sheet === 'ask-end') h = '<h2>Oyun bitsin mi?</h2><p>Skor silinir, herkes oda ekranına döner.</p><button class="go" data-do="lobby">Oyunu bitir</button><button data-do="close">Devam et</button>';
@@ -385,7 +396,7 @@ else {
     else if (sheet === 'hand' && V.result) h = result() + auto('Sonraki el dağıtılıyor') + '<button class="quiet" data-do="score">Skor tablosu</button>';
     else if (sheet === 'part' && V.result) h = `<h2>${'Partiyi ' + esc(label(V.winner)) + ' aldı'}</h2>${partLine()}<p>${V.goal === E.base(V.cfg) ? `Sıradaki parti ${V.goal} puana. Skor sıfırdan başlar.` : NP() === 3 ? `${V.parts.every(p => p === 1) ? 'Üç oyuncunun da' : 'İki oyuncunun'} birer partisi var, sıradaki parti ${V.goal} puana.` : `Durum 1-1. Son partiyi ${V.goal} puana ulaşan alır, maç da biter.`}</p>${result()}${auto('Sonraki parti başlıyor')}<button class="quiet" data-do="score">Skor tablosu</button>`;
     else if (sheet === 'end' && V.result) {
-      const won = V.you >= 0 && V.winner === sd(V.you), t4 = NP() === 4;
+      const won = V.you >= 0 && V.winner === sd(V.you), t4 = NP() === 4 && !alone();
       h = `<h2>${V.you < 0 ? esc(label(V.winner)) + ' kazandı' : won ? t4 ? 'Kazandık, çaylar onlardan!' : 'Kazandın, çaylar onlardan!' : t4 ? 'Kaybettik, çaylar bizden' : `${esc(label(V.winner))} kazandı, çaylar senden`}</h2>${partLine()}${result()}${scoreTable(true)}${solo ? '<button class="go" data-do="again">Yeniden oyna</button>' : V.you >= 0 || V.admin ? '<button class="go" data-do="lobby">Masaya dön, yeni oyun</button>' : ''}<button data-do="ask-leave">Masadan kalk</button>`;
     }
     h = h ? `<div class="veil"><div class="sheet" role="dialog" aria-modal="true">${h}</div></div>` : '';
@@ -394,12 +405,14 @@ else {
     if (sheet === 'say' && $('sayt') && h.includes('id="sayt"')) return; // yazarken bozma
     html.sheet = h; $('sheet').innerHTML = h; const n = $('sheet').querySelector('.sheet'); if (n) { n.scrollTop = top; runBar(n.querySelector('.auto i')); }
   }
+  const okeyHead = r => r.by < 0 ? 'Taş bitti, kimse bitiremedi' : `${esc(nm(r.by))} ${[r.elden && 'elden', r.pair && 'çiftle', r.withOkey && 'okeyle'].filter(Boolean).join(', ')} bitirdi${r.m > 1 ? `, puanlar ${r.m} katı` : ''}`;
   function result() {
     const r = V.result, M = mode(), dt = V.declarer >= 0 ? sd(V.declarer) : -1;
-    const line = t => M === 'pisti' ? `${r.cards[t]} kart${r.most === t ? ', çoğu onda: 3' : ''}<br>As, vale, ♣2, ♦10: ${r.pts[t]}<br>Pişti: ${r.pis[t].join(' + ') || 'yok'}`
+    const seat = s => { const x = r.seats[s], pen = x.pen ? `, ceza ${x.pen}` : ''; return (s === r.by ? 'bitirdi' : x.mate ? 'eşi bitirdi' : x.open ? `${x.open === 'cift' ? 'çift açtı' : 'açtı'}, ${x.own}` : `açamadı, ${x.own}`) + pen; };
+    const line = t => M === 'okey' ? (alone() ? seat(t) : [t, t + 2].map(s => `${esc(nm(s))}: ${seat(s)}`).join('<br>')) : M === 'pisti' ? `${r.cards[t]} kart${r.most === t ? ', çoğu onda: 3' : ''}<br>As, vale, ♣2, ♦10: ${r.pts[t]}<br>Pişti: ${r.pis[t].join(' + ') || 'yok'}`
       : M === 'u358' ? `${V.tgt[t]} almalıydı, ${r.tricks[t]} aldı`
         : t === dt ? `${V.high.n} dedi, ${r.tricks[t]} aldı${r.made ? '' : ', battı'}` : `${r.tricks[t]} el aldı${r.bust[t] ? ', battı' : ''}`;
-    const head = V.phase !== 'handEnd' ? '' : `<h2>${r.bust ? r.made ? 'İhale tuttu' : 'İhale battı' : `${handNo()}. el bitti`}</h2>`;
+    const head = V.phase !== 'handEnd' ? '' : `<h2>${M === 'okey' ? okeyHead(r) : r.bust ? r.made ? 'İhale tuttu' : 'İhale battı' : `${handNo()}. el bitti`}</h2>`;
     return `${head}<div class="res n${order().length}">${order().map(t => `<div class="${cls(t)}">${esc(label(t))}<b>${sgn(r.delta[t])}</b>${line(t)}<br>Toplam ${sgn(V.score[t])}</div>`).join('')}</div>`;
   }
   function partLine() {
@@ -409,12 +422,22 @@ else {
     return `<div class="parts"><span class="us">${esc(label(o[0]))}</span><b>${V.parts[o[0]]} - ${V.parts[o[1]]}</b><span class="them">${esc(label(o[1]))}</span></div>`;
   }
   function scoreTable(bare) {
-    const o = order(), M = mode(), cap = E.handCap(V.cfg), b3 = V.cfg.bo === 3 && !cap, who = NP() === 4 ? 'takım' : 'oyuncu';
+    const o = order(), M = mode(), cap = E.handCap(V.cfg), b3 = V.cfg.bo === 3 && !cap, who = NP() === 4 && !alone() ? 'takım' : 'oyuncu';
     const log = b3 && V.partLog.length ? (bare ? '' : partLine()) + V.partLog.map((p, i) => `<p class="note">${i + 1}. parti: ${o.map(t => sgn(p.score[t])).join(' / ')}</p>`).join('') : '';
-    const until = V.phase === 'partEnd' || V.phase === 'gameEnd' ? '' : cap ? `${cap} el oynanır, toplamı en yüksek olan kazanır.` : `${b3 ? `${V.partLog.length + 1}. parti. ` : ''}${V.goal} puana ulaşan ${who} ${b3 ? 'partiyi alır, iki parti alan maçı kazanır' : 'kazanır'}.`;
+    const until = V.phase === 'partEnd' || V.phase === 'gameEnd' ? '' : cap ? `${cap} el oynanır, toplamı en ${M === 'okey' ? 'düşük' : 'yüksek'} olan kazanır.` : `${b3 ? `${V.partLog.length + 1}. parti. ` : ''}${V.goal} puana ulaşan ${who} ${b3 ? 'partiyi alır, iki parti alan maçı kazanır' : 'kazanır'}.`;
     if (!V.history || !V.history.length) return `${log}<p>${cap ? 'Henüz' : 'Bu partide henüz'} biten el yok. ${until}</p>`;
     const row = (h, i) => h.n ? `${esc(nm(h.s))} ${h.n} ${ico(h.trump)}` : `${i + 1}. el${h.tgt ? ` ${ico(h.trump)}` : ''}`;
     return `${log}<table><thead><tr><th>${V.history[0].n ? 'İhale' : 'El'}</th>${o.map(t => `<th>${esc(label(t))}</th>`).join('')}</tr></thead><tbody>${V.history.map((h, i) => `<tr><td>${row(h, i)}</td>${o.map(t => `<td>${sgn(h.delta[t])}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>Toplam</td>${o.map(t => `<td>${sgn(V.score[t])}</td>`).join('')}</tr></tfoot></table><p class="note">${until}</p>`;
+  }
+  function okeyRules(c) {
+    const L = [c.eq ? 'Karşılıklı oturanlar ortaktır, puanları toplanır.' : 'Dört kişi oynar, herkes kendine.', 'Herkese 21, ilk oynayana 22 taş dağıtılır. Göstergenin bir büyüğü okeydir ve her taşın yerine geçer; sahte okey, okey olan taşın kendisidir. Gösterge 13 ise okey 1 olur.',
+      'Sıra gelince ortadan bir taş çekilir ya da soldakinin attığı taş alınır, sonunda bir taş atılır. Yandan alınan taş o anda yere inmek zorundadır; açmadıysan onunla açmalısın. Kullanamazsan geri bırakıp ortadan çekebilirsin.',
+      `El açmak için ya toplamı en az 101 olan seri ve gruplar ya da en az 5 çift gerekir.${c.kat ? ` Katlamalı: her açan, rakiplerin en yüksek açışından en az 1 fazlasıyla (çiftte bir çift fazlasıyla) açar.${c.eq ? ' Ortağının açışı seni bağlamaz.' : ''}` : ''}`,
+      'Seri aynı renkten sıralı en az 3 taştır, 13 ten sonra 1 gelmez. Grup aynı sayının 3 ya da 4 ayrı rengidir.', 'Açtıktan sonra yeni per indirebilir, masadaki bütün serilere ve gruplara taş işleyebilirsin. Perdeki okeyin yerine gerçek taşı koyarsan okeyi alırsın.',
+      'Çift açan yeni seri açamaz, ama çift indirir ve taş işler. Seri açan, masada çift açan varsa çift de indirebilir.', 'Masaya işlenebilen bir taşı ya da okeyi atmak 101 cezadır; eli bitiren taşta ceza olmaz.',
+      'Son taşını atan eli bitirir ve −101 yazar. Açanlar ellerinde kalan sayıların toplamını yazar (kalan okey 101, çift açan iki katı), açamayan 202 yazar.', 'Okey atarak, çiftle ya da elden (kimse açmadan, bir seferde) bitirmek bütün puanları ikişer kat yapar.',
+      ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
+    return `<h2>101 okey kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   }
   function rules() {
     const c = V ? V.cfg : cfgOf(pref.mode), M = c.mode, n = E.seats(c), who = n === 4 ? 'takım' : 'oyuncu', L = [];
@@ -426,6 +449,7 @@ else {
     if (M === 'esli') L.push('Koz seçilince kozcunun ortağı elini yere açar. O elin kartlarını da sırası gelince kozcu oynar.');
     if (M === 'gomme') L.push('Kozcu kozu söyler, elinden 4 kart gömer, sonra ortadaki 4 kartı alır. Yerden gelen kartları herkes görür; gömülenler oyuna girmez ve gösterilmez.');
     if (M === 'u358') L.push('Kozu 8 alacak olan seçer. Elinden 4 kart gömer, sonra ortadaki 4 kartı alır ve ilk kartı çıkar.', 'Yerden gelen kartları yalnız 8 alacak olan görür.', 'Fazla el alan, sonraki el eksik kalanla her fazlası için bir takas yapar: istediği kartı verir, karşıdaki o renkten en büyük kartını verir. Daha büyüğü yoksa kart döner, başka kart denenir. Hiçbir kart geçilemezse karşıdaki elinin en yükseğini verir.', 'Eksik kalan iki kişiyse takas önce o el az alması gerekenle yapılır; fazla alan iki kişiyse önce o el az alması gereken yapar. Her 4 elden sonra gelen elde takas olmaz (5., 9., 13. el gibi).');
+    if (M === 'okey') return okeyRules(c);
     if (M !== 'pisti') L.push(`Çıkılan renge uymak ve elindeyse büyütmek zorunludur${M === 'esli' ? '; ortağının kartı da geçilir' : ''}. El kozla çakıldıysa renkte büyütmek gerekmez.`, 'O renk yoksa koz çakılır; önceki kozu geçebiliyorsan geçersin. Koz da yoksa istediğini atarsın.',
       E.locked(c) ? 'Bir el kozla çakılmadan koz çıkılmaz (elinde yalnız koz varsa çıkabilirsin).' : 'Koz çakılmasını beklemeden, istenen zaman koz çekilebilir.');
     if (M === 'esli') L.push(tut, 'Rakip takım aldığı el kadar yazar; 2 elden az alırsa batar ve ihale kadar eksi yazar.', "Bir takım 13 elin hepsini alırsa karşı taraf 13'e batar: ihale kaç olursa olsun 13 eksi yazar.");
@@ -473,6 +497,7 @@ else {
   const cleanSay = t => String(t).trim().slice(0, 80);
   const keep = c => { pref.cfgs = { ...pref.cfgs, [c.mode]: c }; pref.mode = c.mode; savePref(); };
   const DO = {
+    ...okeyUI.DO,
     create: () => { if (takeName()) enter(newCode(), true); },
     solo: () => { if (takeName()) startSolo(); }, 'solo-on': () => { if (takeName()) startSolo(true); },
     fresh: () => { history.replaceState(null, '', location.pathname + location.search); screen = ''; home(); },
@@ -504,13 +529,13 @@ else {
   document.addEventListener('click', e => {
     if (e.target.classList.contains('veil')) return DO.close();
     const b = e.target.closest('[data-do]'); if (!b || b.disabled) return;
-    DO[b.dataset.do](Number(b.dataset.n), b.dataset);
+    DO[b.dataset.do](Number(b.dataset.n), b.dataset, e);
   });
   document.addEventListener('input', e => { if (e.target.classList.contains('num')) { const k = e.target.id.slice(2); clearTimeout(numT[k]); numT[k] = setTimeout(() => setNum(k), 700); } });
   document.addEventListener('focusout', e => { if (e.target.classList.contains('num')) setTimeout(() => setNum(e.target.id.slice(2), true)); });
   document.addEventListener('submit', e => { if (e.target.id === 'sayf') { e.preventDefault(); say($('sayt').value); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet) DO.close(); if (e.key === 'Enter' && e.target.classList.contains('num')) e.target.blur(); });
-  addEventListener('resize', () => { if (V && screen === 'table') hands(); });
+  addEventListener('resize', () => { if (V && screen === 'table') hands(); else if (V && screen === 'okey') okeyUI.render(); });
   addEventListener('hashchange', () => { const c = cleanCode(location.hash.slice(1)); if (validCode(c) && (!room || room.code !== c)) location.reload(); });
 
   /* ---- açılış ---- */
