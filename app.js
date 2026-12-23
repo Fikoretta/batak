@@ -27,6 +27,7 @@ else {
   });
   const deck = new Image(); deck.src = 'kartlar.webp'; // resimler önceden hazır olsun
   const card = (c, cls = '') => `<div class="card ${col(E.suit(c))} ${cls}">${FACE[c]}</div>`;
+  const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M12 5C6.500 5 2.700 9.300 1.500 12c1.200 2.700 5 7 10.500 7s9.300-4.300 10.500-7C21.300 9.300 17.500 5 12 5zm0 11.500a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9zm0-2.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>';
   const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3.500 3.500 0 0 0-3.500 3.500v6a3.500 3.500 0 0 0 7 0v-6A3.500 3.500 0 0 0 12 2zM5 11a1 1 0 0 1 2 0 5 5 0 0 0 10 0 1 1 0 0 1 2 0 7 7 0 0 1-6 6.900V20h3a1 1 0 0 1 0 2H8a1 1 0 0 1 0-2h3v-2.100A7 7 0 0 1 5 11z"/><path class="cut" d="M4 3l17 17" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/></svg>';
 
   let room = null, voice = null, V = null, screen = '', solo = false, status = '', sheet = null, sel = -1, sent = -1, dead = { tk: -1 }, says = {}, html = {}, prev = null, wake = null, want = {}, picks = [], shut = false;
@@ -173,7 +174,7 @@ else {
   }
 
   /* ---- koltuklar ve taraflar ---- */
-  const mode = () => V.cfg.mode, NP = () => V.players.length, base = () => Math.max(0, V.you);
+  const mode = () => V.cfg.mode, NP = () => V.players.length, base = () => Math.max(0, V.you, V.see || 0); // yancı, baktığı oyuncunun arkasında durur
   const PLACE = { 4: [0, 1, 2, 3], 3: [0, 1, 3], 2: [0, 2] }; // ekrandaki yer: 0 alt (ben), 1 sağ, 2 karşı, 3 sol
   const pos = s => PLACE[NP()][(s - base() + NP()) % NP()];
   const onTable = () => screen === 'table' || screen === 'okey', alone = () => E.alone(V.cfg); // alone: ortaklık yok
@@ -265,12 +266,13 @@ else {
       el.className = `plate p${p} ${tm(s)} ${active ? 'turn' : ''} ${x.on ? '' : 'off'} ${talks(x) ? 'talk' : ''}`;
       let tag = '';
       if (V.phase === 'bid' && V.bids[s] !== null) tag = V.bids[s] === 0 ? '<div class="tag pas">Pas</div>' : `<div class="tag">${V.bids[s]}</div>`;
-      const sit = V.you < 0 && (x.bot || !x.on) ? `<button data-do="sit" data-n="${s}">Otur</button>` : '';
-      put('p' + p, `<div class="name"><b>${voice && x.cid && voice.has(x.cid) ? `<span class="vo ${voice.muted(x.cid) ? 'muted' : ''}">${MIC}</span>` : ''}${esc(x.name)}</b>${!x.on ? 'bağlantı yok' : info(s)}${active && dead.ms ? `<i data-tk="${dead.tk}" style="animation-duration:${dead.ms}ms!important"></i>` : ''}</div>${tag}${sit}${says[s] ? `<div class="say">${esc(says[s].t)}</div>` : ''}`);
+      const sit = V.you < 0 && !(V.see >= 0) && (x.bot || !x.on) ? /* bir ele bakarken Otur düğmesi alttaki sırada */ `<button data-do="sit" data-n="${s}">Otur</button>` : '';
+      const eye = V.watchers.filter(w => w.see === s).map(w => w.name), eyes = (eye.length > 1 ? eye.length + ': ' : '') + esc(eye.join(', '));
+      put('p' + p, `<div class="name" ${V.you < 0 && V.see !== undefined ? `data-do="see" data-n="${s}"` : ''}><b>${voice && x.cid && voice.has(x.cid) ? `<span class="vo ${voice.muted(x.cid) ? 'muted' : ''}">${MIC}</span>` : ''}${esc(x.name)}</b>${!x.on ? 'bağlantı yok' : info(s)}${active && dead.ms ? `<i data-tk="${dead.tk}" style="animation-duration:${dead.ms}ms!important"></i>` : ''}</div>${eye.length ? `<div class="eye" role="img" aria-label="Eline bakan: ${eyes}">${EYE}<span>${eyes}</span></div>` : ''}${tag}${sit}${says[s] ? `<div class="say">${esc(says[s].t)}</div>` : ''}`);
       runBar(el.querySelector('.name i'));
     });
   }
-  const okeyUI = OkeyUI({ $, put, esc, toast, nm, pos, tm, handNo, view: () => V, act: a => act(a), top: topBar, plates });
+  const okeyUI = OkeyUI({ $, put, esc, toast, nm, pos, tm, handNo, view: () => V, act: a => act(a), top: topBar, plates, seeBar: () => seeBar(), seeNote: () => seeNote() });
   function okeyTable() { if (screen !== 'okey') okeyUI.reset(); show('okey', `<div class="table ok">${BAR}${okeyUI.HTML}</div>`); okeyUI.render(); }
   function table() {
     if (tableN !== NP() && screen === 'table') screen = ''; // koltuk sayısı değişti: eski isimler kalmasın
@@ -317,7 +319,7 @@ else {
     if (V && onTable() && ears().length) render();
     if (V && onTable()) V.players.forEach((x, s) => { const el = $('p' + pos(s)); if (el) el.classList.toggle('talk', talks(x)); });
   }
-  const low = () => V.you < 0 && V.open === 0 && V.openHand.length > 0; // izleyicide alttaki koltuğun açık eli altta durur
+  const low = () => V.you < 0 && V.open >= 0 && pos(V.open) === 0 && V.openHand.length > 0; // izleyicide alttaki koltuğun açık eli altta durur
 
   // Kozcunun ortağının yere açtığı el: herkes görür, kartlarını kozcu oynar. Kart, açanın önünde durur: karşıdaysa üstte, yandaysa o yanda.
   function openHand() {
@@ -368,10 +370,12 @@ else {
   }
 
   function hand() {
-    if (low()) return put('hand', lines(V.openHand, 0));
-    if (V.you < 0) return put('hand', '<p class="note" style="padding:14px;text-align:center">Masayı izliyorsun. Bot oturan ya da bağlantısı kopan bir koltuğa oturabilirsin.</p>');
-    put('hand', lines(V.hand, V.you));
+    if (V.you >= 0) return put('hand', lines(V.hand, V.you));
+    put('hand', seeBar() + (low() ? lines(V.openHand, V.open) : V.see >= 0 ? lines(V.seeHand, V.see) : seeNote()));
   }
+  // Yancının düğmeleri: kimin eline bakacağını seçer, basılı olana yeniden dokununca bırakır.
+  const seeNote = () => `<p class="note see0">${V.see === undefined ? 'Masayı izliyorsun.' : 'Yancısın: eline bakmak istediğin oyuncuya dokun.'} Bot oturan ya da bağlantısı kopan koltuğa da oturabilirsin.</p>`;
+  const seeBar = () => V.see === undefined ? '' : `<div class="see" role="group" aria-label="Kimin eline bakacaksın">${V.players.map((x, s) => `<button data-do="see" data-n="${s}" aria-pressed="${V.see === s}">${esc(x.name)}</button>`).join('')}${V.see >= 0 && (V.players[V.see].bot || !V.players[V.see].on) ? `<button class="go" data-do="sit" data-n="${V.see}">Otur</button>` : ''}</div>`;
   // Diziliş hep aynı: maça, kupa, sinek, karo; büyükten küçüğe. Koz seçilince de değişmez.
   const sorted = list => list.slice().sort((a, b) => E.suit(a) - E.suit(b) || b - a);
   function lines(list, seat) { // bir elin kart sıraları; seat: elin sahibi
@@ -449,6 +453,7 @@ else {
     const row = (h, i) => h.n ? `${esc(nm(h.s))} ${h.n} ${ico(h.trump)}` : `${i + 1}. el${h.tgt ? ` ${ico(h.trump)}` : ''}`;
     return `${log}<table><thead><tr><th>${V.history[0].n ? 'İhale' : 'El'}</th>${o.map(t => `<th>${esc(label(t))}</th>`).join('')}</tr></thead><tbody>${V.history.map((h, i) => `<tr><td>${row(h, i)}</td>${o.map(t => `<td>${sgn(h.delta[t])}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>Toplam</td>${o.map(t => `<td>${sgn(V.score[t])}</td>`).join('')}</tr></tfoot></table><p class="note">${until}</p>`;
   }
+  const YANCI = 'Oturmayan yancı istediği oyuncunun eline bakabilir; kimin eline baktığı o oyuncunun adının altında yazar. Bir ele bakan, o el bitmeden başka koltuğa oturamaz.';
   function okeyRules(c) {
     const L = [c.eq ? 'Karşılıklı oturanlar ortaktır, puanları toplanır.' : 'Dört kişi oynar, herkes kendine.', 'Herkese 21, ilk oynayana 22 taş dağıtılır. Göstergenin bir büyüğü okeydir ve her taşın yerine geçer; sahte okey, okey olan taşın kendisidir. Gösterge 13 ise okey 1 olur.',
       'Sıra gelince ortadan bir taş çekilir ya da soldakinin attığı taş alınır, sonunda bir taş atılır. Yandan alınan taş o anda yere inmek zorundadır; açmadıysan onunla açmalısın. Kullanamazsan geri bırakıp ortadan çekebilirsin.',
@@ -456,7 +461,7 @@ else {
       'Seri aynı renkten sıralı en az 3 taştır, 13 ten sonra 1 gelmez. Grup aynı sayının 3 ya da 4 ayrı rengidir.', 'Açtıktan sonra yeni per indirebilir, masadaki bütün serilere ve gruplara taş işleyebilirsin. Perdeki okeyin yerine gerçek taşı koyarsan okeyi alırsın.',
       'Çift açan yeni seri açamaz, ama çift indirir ve taş işler. Seri açan, masada çift açan varsa çift de indirebilir.', 'Masaya işlenebilen bir taşı ya da okeyi atmak 101 cezadır; eli bitiren taşta ceza olmaz.',
       ...(c.yrd === 0 ? ['Yardımsız masa: oyun taş dizmez, toplamı ve işlek yerleri göstermez, cezalı taş atarken uyarmaz. Yanlış açan (geçersiz per, yetmeyen toplam ya da çift) taşlarını geri alır ve her seferinde 101 ceza yazar.'] : []), 'Son taşını atan eli bitirir ve −101 yazar. Açanlar ellerinde kalan sayıların toplamını yazar (kalan okey 101, çift açan iki katı), açamayan 202 yazar.', 'Okey atarak, çiftle ya da elden (kimse açmadan, bir seferde) bitirmek bütün puanları ikişer kat yapar.',
-      ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
+      ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, YANCI, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
     return `<h2>101 okey kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   }
   function rules() {
@@ -484,7 +489,7 @@ else {
       L.push(`${E.base(c)} puana ulaşan ${who} ${c.bo === 3 ? 'partiyi' : 'oyunu'} alır; birden fazlası geçtiyse yüksek olan alır, eşitlikte bir el daha oynanır.`);
       if (c.bo === 3) L.push(`İki parti alan maçı kazanır. ${n === 3 ? 'İki oyuncu birer parti alırsa sonraki parti' : 'Durum 1-1 olursa son parti'} ${E.up(E.base(c))} puana oynanır. Her parti sıfırdan başlar.`);
     }
-    L.push('Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.');
+    L.push(YANCI, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.');
     return `<h2>${GAMES[M].name} kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   }
 
@@ -523,7 +528,7 @@ else {
     fresh: () => { history.replaceState(null, '', location.pathname + location.search); screen = ''; home(); },
     again: () => { keep(V.cfg); room.stop(); sheet = null; startSolo(); },
     leave: quit, share, resume: () => { room.forceResume(); banner(); },
-    stand: () => act({ t: 'stand' }), sit: n => act({ t: 'sit', seat: n }), bot: n => act({ t: 'bot', seat: n, on: true }), unbot: n => act({ t: 'bot', seat: n, on: false }),
+    see: n => act({ t: 'see', seat: V.see === n ? -1 : n }), stand: () => act({ t: 'stand' }), sit: n => act({ t: 'sit', seat: n }), bot: n => act({ t: 'bot', seat: n, on: true }), unbot: n => act({ t: 'bot', seat: n, on: false }),
     mode: (n, d) => {
       if (screen === 'home') { pref.mode = d.m; savePref(); document.querySelectorAll('.games button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === d.m)); return; }
       flushNums(); document.activeElement.blur();

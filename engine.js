@@ -108,6 +108,7 @@
   const byCard = (a, b) => a - b;
   function deal(st) {
     const n = N(st), mode = st.cfg.mode;
+    st.saw = {}; for (const c in st.see || {}) if (seatOf(st, c) >= 0) delete st.see[c]; // yeni el: görülenler geçersiz, oturan artık yancı değil
     if (st.phase === 'partEnd') { st.score = zeros(sides(st)); st.history = []; }
     st.dealer = st.dealer < 0 ? randInt(n) : next(st.dealer, n);
     Object.assign(st, {
@@ -351,6 +352,11 @@
     return true;
   }
 
+  // Yancı: oturmayan kişi seçtiği oyuncunun elini görür (see). saw: bu elde kimlerin eli görüldü (koltuk başına bir bit).
+  const looks = (st, cid) => { const k = st.see && seatOf(st, cid) < 0 ? st.see[cid] : -1; return k >= 0 && k < N(st) ? k : -1; };
+  function noteSeen(st, cid, k = looks(st, cid)) { if (k >= 0) { st.saw = st.saw || {}; st.saw[cid] = (st.saw[cid] || 0) | 1 << k; } }
+  const inHand = st => inGame(st) && !['handEnd', 'partEnd', 'gameEnd'].includes(st.phase);
+
   // Hata varsa metin, yoksa undefined döner.
   function act(st, cid, a, online) {
     if (!st.members[cid] || !a) return 'Odada değilsin';
@@ -364,6 +370,9 @@
         if (inGame(st)) {
           if (s >= 0) return 'Oyun sürerken yer değiştirilemez';
           if (occ && !occ.bot && online(occ.cid)) return 'Koltuk dolu';
+          noteSeen(st, cid);
+          if (inHand(st) && st.saw && (st.saw[cid] || 0) & ~(1 << to)) return 'Bu elde başkasının kartlarını gördün, el bitince oturabilirsin';
+          if (occ && !occ.bot && inHand(st)) noteSeen(st, occ.cid, to); // yeri dolan kopuk oyuncu kendi elini biliyor
           st.players[to] = human(st, cid);
           return;
         }
@@ -379,7 +388,16 @@
         st.players[s] = human(st, w);
         return;
       }
+      case 'see': { // yancı: seat -1 bakmayı bırakır
+        const k = a.seat;
+        if (s >= 0) return 'Oturan oyuncu başkasının eline bakamaz';
+        if (!Number.isInteger(k) || k < -1 || k >= n) return 'Geçersiz koltuk';
+        noteSeen(st, cid); st.see = st.see || {};
+        if (k < 0) delete st.see[cid]; else { st.see[cid] = k; noteSeen(st, cid); }
+        return;
+      }
       case 'leave':
+        noteSeen(st, cid, s >= 0 && inHand(st) ? s : looks(st, cid)); if (st.see) delete st.see[cid]; // kalkan, elini gördüğü yerden başkasına bu elde oturamaz
         if (s >= 0) st.players[s] = inGame(st) ? botAt(s) : null;
         delete st.members[cid];
         if (st.owner === cid) {
@@ -412,7 +430,7 @@
         if (inGame(st)) return;
         if (!isAdmin(st, cid, online)) return 'Oyunu odayı kuran başlatır';
         st.players = st.players.map((p, i) => p && (p.bot || online(p.cid)) ? p : botAt(i));
-        Object.assign(st, { score: zeros(sides(st)), history: [], parts: zeros(sides(st)), partLog: [], winner: -1, dealer: -1 });
+        Object.assign(st, { score: zeros(sides(st)), history: [], parts: zeros(sides(st)), partLog: [], winner: -1, dealer: -1, see: {} }); // koltuklar değişmiş olabilir: yancı yeniden seçsin
         deal(st);
         return;
       case 'lobby':
@@ -449,10 +467,11 @@
       players: st.players.map((p, i) => p && {
         cid: p.cid, name: p.name, bot: p.bot, on: p.bot || online(p.cid), n: g && st.hands ? st.hands[i].length : 0
       }),
-      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => ({ cid: c, name: st.members[c].name })),
+      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => ({ cid: c, name: st.members[c].name, ...(g && looks(st, c) >= 0 ? { see: looks(st, c) } : {}) })), // see: kimin eline bakıyor, herkes bilsin
       score: st.score, history: st.history, parts: st.parts, partLog: st.partLog, goal: goal(st), winner: st.winner, ack: st.acks[cid] || 0
     };
     if (!g) return v;
+    const see = looks(st, cid); if (you < 0) v.see = see; if (see >= 0) v.seeHand = st.hands[see]; // see: -1 yancı henüz seçmedi; alan hiç yoksa masayı eski sürüm yürütüyor
     Object.assign(v, {
       dealer: st.dealer, turn: st.turn, bids: st.bids, high: st.high, forced: st.forced, trump: st.trump,
       declarer: st.declarer, trick: st.trick, last: st.last, won: st.won, broken: st.broken, result: st.result,

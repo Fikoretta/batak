@@ -5,7 +5,7 @@
 
   root.OkeyUI = function (C) { // C: app.js'ten gelen yardımcılar
     const { $, put, esc, toast, act, nm, pos } = C, V = () => C.view();
-    let cell = [], cols = 0, rows = 0, sel = -1, warn = -1, drag = null, mute = 0, sure = false, wait = false; // wait: hamle yollandı, masanın cevabı bekleniyor
+    let cell = [], cols = 0, rows = 0, sel = -1, warn = -1, drag = null, mute = 0, sure = false, wait = false, shown = '', tk = 0; // wait: hamle yollandı, masanın cevabı bekleniyor
 
     const tname = t => { const f = O.face(t, V().ok); return `${COLOR[f.c]} ${f.n}${O.wild(t, V().ok) ? ' (okey)' : t >= O.FAKE ? ' (sahte okey)' : ''}`; };
     const tile = (t, x = '') => { const f = O.face(t, V().ok); return `<i class="tl c${f.c} ${O.wild(t, V().ok) ? 'wl' : ''} ${t >= O.FAKE ? 'fk' : ''} ${x}"><b>${f.n}</b></i>`; };
@@ -52,6 +52,11 @@
         cell[i < 0 ? cell.lastIndexOf(-1) : i] = t;
       }
     }
+    function watch() { // yancı: baktığı el her değişimde yeniden dizilir (yardımsız masada yalnız renk sırasıyla)
+      const v = V(), h = v.seeHand; size(); const key = cols + ':' + h; if (key === shown) return; shown = key;
+      const g = help() ? O.best(h, v.ok).groups.map(x => x.t) : [], used = new Set(g.flat());
+      pack(g, h.filter(t => !used.has(t)).sort((a, b) => order(a) - order(b))); sel = -1;
+    }
     function place(t, j) { // taşı j yerine koy; doluysa en yakın boşluğa doğru kaydırarak araya sok
       const from = cell.indexOf(t); if (from === j) return;
       cell[from] = -1;
@@ -84,8 +89,8 @@
     const HTML = `<div class="ofelt" id="felt">${[2, 1, 3, 0].map(p => `<button class="od d${p}" id="d${p}" data-do="odisc" data-n="${p}"></button>`).join('')}${[0, 1, 2, 3].map(p => `<div id="p${p}" class="plate p${p}"></div>`).join('')}<div class="omid" id="omid"></div><div class="omelds" id="melds"></div></div><div class="octl" id="octl"></div><div class="rack" id="rack"></div>`;
     function info(s) { const v = V(), o = v.opened[s]; return `${v.players[s].n} taş${o ? o === 'cift' ? ', çift' : ', açtı' : ''}${v.pen[s] ? ` <em>+${v.pen[s]}</em>` : ''}`; }
     function render() {
-      const v = V(); wait = sure = false; C.top(`El<br><b>${C.handNo()}/${v.cfg.oh}</b>`); C.plates(info);
-      if (v.you >= 0) sync();
+      const v = V(); wait = false; if (v.tk !== tk) { sure = false; tk = v.tk; } C.top(`El<br><b>${C.handNo()}/${v.cfg.oh}</b>`); C.plates(info);
+      if (v.you >= 0) { shown = ''; sync(); } else if (v.see >= 0) watch();
       draw();
     }
     function draw() { felt(); rack(); controls(); }
@@ -102,13 +107,13 @@
       put('melds', v.melds.map((m, i) => ({ m, i })).sort((a, b) => (a.m.k === 'pair') - (b.m.k === 'pair')).map(({ m, i }) => `<button class="om ${C.tm(m.s)} ${can && fits(sel, i) ? 'can' : ''}" data-do="omeld" data-n="${i}" aria-label="${esc(nm(m.s))}: ${m.t.map(tname).join(', ')}">${m.t.map((t, k) => O.wild(t, f) ? `<i class="tl c${m.as[k].c} wl"><b>${m.as[k].n}</b></i>` : tile(t)).join('')}</button>`).join('') || `<p>${v.phase === 'play' || v.phase === 'draw' ? v.turn === v.you ? dr ? 'Sıra sende: ortadan çek ya da yandakini al' : v.taken >= 0 ? 'Aldığın taşı yere indir ya da geri bırak' : 'Taş seç, sağdaki At yerine bırak' : `${esc(nm(v.turn))} oynuyor` : ''}</p>`);
     }
     function rack() {
-      const v = V(); if (v.you < 0) return put('rack', '<p class="note" style="padding:14px;text-align:center">Masayı izliyorsun. Bot oturan ya da bağlantısı kopan bir koltuğa oturabilirsin.</p>');
-      const r = ready(), good = new Set(!help() ? [] : [...(v.opened[v.you] === 'cift' ? [] : r.seri), ...(v.opened[v.you] === 'seri' && !v.opened.includes('cift') ? [] : r.cift)].flatMap(s => s.t));
+      const v = V(); if (v.you < 0 && !(v.see >= 0)) return put('rack', C.seeNote());
+      const o = v.opened[v.you < 0 ? v.see : v.you], r = ready(), good = new Set(!help() ? [] : [...(o === 'cift' ? [] : r.seri), ...(o === 'seri' && !v.opened.includes('cift') ? [] : r.cift)].flatMap(s => s.t));
       $('rack').style.setProperty('--cols', cols);
       put('rack', cell.map((t, i) => `<div class="cell" data-do="ocell" data-n="${i}">${t >= 0 ? `<button class="tb ${t === sel ? 'up' : ''} ${good.has(t) ? 'good' : ''} ${t === v.got || t === v.taken ? 'fresh' : ''}" aria-label="${tname(t)}" ${t === sel ? 'aria-pressed="true"' : ''}>${tile(t)}</button>` : ''}</div>`).join(''));
     }
     function controls() {
-      const v = V(); if (v.you < 0) return put('octl', '');
+      const v = V(); if (v.you < 0) return put('octl', C.seeBar());
       const o = v.opened[v.you], r = ready(), my = mineNow('play'), b = (d, n, t, on, c = '') => `<button class="${c}" data-do="${d}" data-n="${n}" ${on ? '' : 'disabled'}>${t}</button>`;
       if (!help()) return put('octl', `<p>${my && v.taken >= 0 ? 'Yandan aldığın taşı yere indirmelisin' : o ? 'Elini açtın' : `Açmak için en az <b>${v.need.seri}</b> ya da <b>${v.need.cift}</b> çift`}</p><div>${my && v.taken >= 0 ? b('oback', 0, 'Geri bırak', 1) : ''}${b('oopen', 2, o ? 'İndir' : sure ? 'Emin misin? Aç' : 'El aç', my, 'go')}</div>`);
       const canLay = my && o && sel >= 0 && v.melds.some((_, i) => fits(sel, i)), S = my && plan('seri'), P = my && plan('cift');
@@ -135,7 +140,7 @@
     const DO = {
       odraw: () => move({ t: 'draw' }),
       odisc: p => { if (busy() || wait) return; if (p === 3) return move({ t: 'take' }); if (sel < 0) return toast('Önce ıstakadan atacağın taşı seç'); throwTile(sel); },
-      ocell: i => { if (busy() || wait) return; const t = cell[i]; if (sel < 0 || t >= 0) { sel = t === sel ? -1 : t; if (sel >= O.FAKE) { const f = O.face(sel, V().ok); toast(`Sahte okey: yalnız ${COLOR[f.c].toLocaleLowerCase('tr')} ${f.n} yerine geçer, joker değildir`, 3500); } } else { place(sel, i); sel = -1; } warn = -1; sure = false; draw(); },
+      ocell: i => { if (busy() || wait || V().you < 0) return; const t = cell[i]; if (sel < 0 || t >= 0) { sel = t === sel ? -1 : t; if (sel >= O.FAKE) { const f = O.face(sel, V().ok); toast(`Sahte okey: yalnız ${COLOR[f.c].toLocaleLowerCase('tr')} ${f.n} yerine geçer, joker değildir`, 3500); } } else { place(sel, i); sel = -1; } warn = -1; sure = false; draw(); },
       omeld: (i, d, e) => { if (busy() || wait) return; if (sel < 0) return toast('Önce ıstakadan işleyeceğin taşı seç'); layTile(sel, i, e && e.clientX); },
       olay: () => { const i = V().melds.findIndex((_, k) => fits(sel, k)); if (i >= 0) layTile(sel, i); },
       oarr: n => arrange(n ? 'cift' : 'seri'),
@@ -150,7 +155,7 @@
       },      oback: () => { sel = -1; move({ t: 'back' }); }
     };
     // Sürükleme: ıstakada yer değiştir, atma yerine ya da masadaki pere bırak
-    document.addEventListener('pointerdown', e => { const c = e.target.closest && e.target.closest('#rack .cell'), t = c ? cell[Number(c.dataset.n)] : -1; if (t >= 0 && e.isPrimary !== false) drag = { t, x: e.clientX, y: e.clientY, id: e.pointerId, g: null }; });
+    document.addEventListener('pointerdown', e => { const c = e.target.closest && e.target.closest('#rack .cell'), t = c ? cell[Number(c.dataset.n)] : -1; if (t >= 0 && e.isPrimary !== false && V().you >= 0) drag = { t, x: e.clientX, y: e.clientY, id: e.pointerId, g: null }; });
     document.addEventListener('pointermove', e => {
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.g) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return; const el = [...document.querySelectorAll('#rack .cell')][cell.indexOf(drag.t)]; if (!el) { drag = null; return; } const g = document.createElement('div'); g.className = 'ghost'; g.style.width = el.offsetWidth + 'px'; g.innerHTML = tile(drag.t); document.body.append(g); drag.g = g; sel = drag.t; warn = warn === drag.t ? warn : -1; draw(); }
@@ -167,6 +172,6 @@
     };
     document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 
-    return { HTML, render, DO, reset: () => { cell = []; cols = 0; sel = warn = -1; wait = sure = false; }, tname };
+    return { HTML, render, DO, reset: () => { cell = []; cols = 0; sel = warn = -1; wait = sure = false; shown = ''; }, tname };
   };
 })(self);

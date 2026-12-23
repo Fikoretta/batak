@@ -1,6 +1,6 @@
 # Batak masası
 
-Arkadaşlarla online eşli batak, üçlü gömmeli batak, 3-5-8, pişti ve 101 okey. Yükleme ve üyelik yok: masayı kur, linki gönder, otur. Masada sesli konuşulabilir.
+Arkadaşlarla online eşli batak, üçlü gömmeli batak, 3-5-8, pişti ve 101 okey. Yükleme ve üyelik yok: masayı kur, linki gönder, otur. Masada sesli konuşulabilir. Oturmayan yancı istediği oyuncunun eline bakabilir; kime baktığı masada yazar.
 
 - `engine.js`: kart oyunlarının kuralları, puanlama, maç (best of 3), bot
 - `okey.js`, `okeyui.js`: 101 okeyin kuralları ve botu; ıstaka ve masası
@@ -21,4 +21,4 @@ Vale, kız ve papaz resimleri Adrian Kennard'ın [SVG iskambil kartlarından](ht
 
 ## Test
 
-Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html`, `/test/okey.html`, `/test/net.html?s=oyun,sekme` (öbür senaryolar: `cokme,yedek`, `kopma,arkaplan`, `takas`, `gomme`, `u358`, `pisti`, `okey`), sahte mikrofonlu Chrome ile `/test/ses.html`.
+Test sayfaları bu depoda değil, projenin yerel klasöründeki `test` altındadır. Yerelde denemek için `powershell -File test\serve.ps1`, sonra `http://localhost:8123/`. Testler: `/test/engine.html`, `/test/okey.html`, `/test/net.html?s=oyun,sekme` (öbür senaryolar: `cokme,yedek`, `kopma,arkaplan`, `takas`, `gomme`, `u358`, `pisti`, `okey`, `yanci`), sahte mikrofonlu Chrome ile `/test/ses.html`.
