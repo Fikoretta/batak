@@ -88,7 +88,7 @@
       if (i >= 0) keep[i] = p;
     }
     st.players = keep;
-    for (const cid of Object.keys(st.members)) { const i = keep.indexOf(null); if (i >= 0 && seatOf(st, cid) < 0 && online(cid)) keep[i] = human(st, cid); }
+    for (const cid of Object.keys(st.members)) { const i = keep.indexOf(null); if (i >= 0 && seatOf(st, cid) < 0 && online(cid) && !st.members[cid].yan) keep[i] = human(st, cid); }
   }
 
   // Bu partinin bitiş puanı: iki taraf da birer parti aldıysa bir üst basamak.
@@ -257,7 +257,10 @@
   }
 
   // El bitti: puanı yaz, parti ya da maç bitti mi bak.
-  function settle(st, r, info) {
+  function settle(st, r, info) { close(st, r, info); if (st.phase === 'gameEnd') record(st); }
+  function close(st, r, info) {
+    if (st.occ) st.players.forEach((x, i) => { if (!x.bot) st.occ[i][x.cid] = { n: x.name, k: (st.occ[i][x.cid] ? st.occ[i][x.cid].k : 0) + 1 }; });
+    if (st.log) st.log.push({ d: r.delta.slice(), q: st.partLog.length, ...(st.cfg.mode === 'pisti' ? { p: r.pis } : st.cfg.mode === 'okey' ? { b: r.by } : { s: info.s, k: info.trump, w: st.won.slice(), ...(info.n ? { n: info.n } : {}) }) });
     st.score = st.score.map((x, i) => x + r.delta[i]);
     st.result = r; st.history.push({ ...info, tricks: r.tricks, delta: r.delta });
     st.phase = 'handEnd';
@@ -337,25 +340,59 @@
   const isAdmin = (st, cid, online) => cid === st.owner || !online(st.owner);
   const inGame = st => st.phase !== 'lobby';
   const human = (st, cid) => ({ cid, name: st.members[cid].name, bot: false });
-  const botAt = s => ({ cid: null, name: BOT_NAMES[s], bot: true });
+  const botAt = (st, s) => ({ cid: null, name: [BOT_NAMES[s], ...BOT_NAMES].find(n => !st.players.some((p, i) => i !== s && p && p.bot && p.name === n)), bot: true }); // kurada yerler değişir, aynı ad iki kez çıkmasın
 
   function join(st, cid, name, pub) {
     const old = st.members[cid];
     if (old && old.name === name) return false;
-    st.members[cid] = { name, pub };
+    st.members[cid] = { ...old, name, pub };
     const s = seatOf(st, cid);
     if (s >= 0) st.players[s].name = name;
     else if (!old && !inGame(st)) {
-      const free = st.players.indexOf(null);
-      if (free >= 0) st.players[free] = human(st, cid);
+      const free = [st.players.indexOf(null), st.players.findIndex(p => p && p.bot)].find(i => i >= 0);
+      if (free !== undefined) st.players[free] = human(st, cid);
     }
     return true;
+  }
+
+  // Odada olan oyundadır: bekleyen herkes boş yere, yoksa botun, start'ta (off) bağlantısı kopuk olanın yerine geçer. Yancı olmak isteyene dokunulmaz.
+  function seatAll(st, online, off) {
+    for (const cid of Object.keys(st.members)) {
+      if (seatOf(st, cid) >= 0 || !online(cid) || st.members[cid].yan) continue;
+      const i = [st.players.indexOf(null), st.players.findIndex(p => p && p.bot), off ? st.players.findIndex(p => p && !p.bot && !online(p.cid)) : -1].find(x => x >= 0); if (i === undefined) return;
+      st.players[i] = human(st, cid);
+    }
   }
 
   // Yancı: oturmayan kişi seçtiği oyuncunun elini görür (see). saw: bu elde kimlerin eli görüldü (koltuk başına bir bit).
   const looks = (st, cid) => { const k = st.see && seatOf(st, cid) < 0 ? st.see[cid] : -1; return k >= 0 && k < N(st) ? k : -1; };
   function noteSeen(st, cid, k = looks(st, cid)) { if (k >= 0) { st.saw = st.saw || {}; st.saw[cid] = (st.saw[cid] || 0) | 1 << k; } }
   const inHand = st => inGame(st) && !['handEnd', 'partEnd', 'gameEnd'].includes(st.phase);
+
+  /* ---- eş kurası: ikisi siyah ikisi kırmızı dört kapalı kart; aynı rengi çekenler eş olur ---- */
+  const paired = st => N(st) === 4 && !alone(st.cfg);
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), x => x.toString(16).padStart(2, '0')).join('');
+  function startKura(st) {
+    const d = shuffled(), red = d.filter(c => suit(c) % 2).slice(0, 2), black = d.filter(c => suit(c) % 2 === 0).slice(0, 2), four = [...red, ...black];
+    for (let i = 3; i > 0; i--) { const j = randInt(i + 1); [four[i], four[j]] = [four[j], four[i]]; }
+    st.kura = { cards: four, by: [-1, -1, -1, -1] }; st.phase = 'kura'; st.tk++;
+  }
+  function begin(st) { st.occ = st.players.map(() => ({})); deal(st); } // occ: her koltukta kim kaç el oynadı, kayıt için
+  function endKura(st) { // aynı renk karşı karşıya oturur
+    const of = red => st.kura.cards.map((c, i) => suit(c) % 2 === red ? st.players[st.kura.by[i]] : null).filter(Boolean), r = of(1), b = of(0);
+    st.players = [r[0], b[0], r[1], b[1]]; st.kura = null; begin(st);
+  }
+
+  /* ---- oyunun kaydı: biten ya da yarıda kesilen oyun, istatistik için (ist.js) ---- */
+  function record(st, half) {
+    if (!st.log || !st.log.length || !st.occ) return;
+    // Koltuk, orada en çok el oynayan insanın hanesine yazılır (kalkıp gitse de); kimse iki koltukta sayılmaz.
+    const p = st.players.map(x => ({ n: x.bot ? x.name : 'Bot', c: '', b: 1, o: 0 })), used = new Set();
+    for (const e of st.occ.flatMap((o, i) => Object.keys(o).map(c => ({ i, c, ...o[c] }))).sort((a, b) => b.k - a.k)) if (p[e.i].b && !used.has(e.c)) { used.add(e.c); p[e.i] = { n: e.n, c: e.c, b: 0, o: st.players[e.i].cid === e.c ? 0 : 1 }; }
+    if (used.size < 2) return; // tek kişi botlarla oynadıysa sayılmaz
+    st.recTo = Object.keys(st.members); // sonradan gelene başkalarının oyunu gitmez
+    st.rec = { id: st.gid, t: st.t0, e: Math.max(st.t0, Date.now()), m: st.cfg.mode, a: alone(st.cfg) ? 1 : 0, half: half ? 1 : 0, g: handCap(st.cfg) || base(st.cfg), bo: st.cfg.bo === 3 && !handCap(st.cfg) ? 3 : 1, p, sc: st.score.slice(), pt: st.parts.slice(), w: half ? -1 : st.winner, h: st.log };
+  }
 
   // Hata varsa metin, yoksa undefined döner.
   function act(st, cid, a, online) {
@@ -373,19 +410,19 @@
           noteSeen(st, cid);
           if (inHand(st) && st.saw && (st.saw[cid] || 0) & ~(1 << to)) return 'Bu elde başkasının kartlarını gördün, el bitince oturabilirsin';
           if (occ && !occ.bot && inHand(st)) noteSeen(st, occ.cid, to); // yeri dolan kopuk oyuncu kendi elini biliyor
-          st.players[to] = human(st, cid);
+          st.players[to] = human(st, cid); delete st.members[cid].yan;
           return;
         }
         if (s < 0 && occ && !occ.bot && online(occ.cid)) return 'Koltuk dolu';
-        if (s >= 0) st.players[s] = occ && occ.bot ? botAt(s) : occ;
-        st.players[to] = human(st, cid);
+        if (s >= 0) st.players[s] = occ;
+        st.players[to] = human(st, cid); delete st.members[cid].yan;
         return;
       }
-      case 'stand': { // oturan, yerini izleyene verir: üç kişilik oyunda dördüncü de oynasın
+      case 'stand': { // oynamayacak olan: yerine bekleyen geçer, bekleyen yoksa yer boşalır ve kendisi yancı kalır (yan)
         if (inGame(st)) return 'Oyun sürerken yer değiştirilemez';
-        const w = Object.keys(st.members).find(c => seatOf(st, c) < 0 && online(c));
-        if (s < 0 || !w) return 'Yerini alacak izleyen yok';
-        st.players[s] = human(st, w);
+        if (s < 0) return 'Zaten oynamıyorsun';
+        const w = Object.keys(st.members).find(c => seatOf(st, c) < 0 && online(c) && !st.members[c].yan);
+        if (w) st.players[s] = human(st, w); else { st.players[s] = null; st.members[cid].yan = 1; }
         return;
       }
       case 'see': { // yancı: seat -1 bakmayı bırakır
@@ -398,19 +435,20 @@
       }
       case 'leave':
         noteSeen(st, cid, s >= 0 && inHand(st) ? s : looks(st, cid)); if (st.see) delete st.see[cid]; // kalkan, elini gördüğü yerden başkasına bu elde oturamaz
-        if (s >= 0) st.players[s] = inGame(st) ? botAt(s) : null;
+        if (s >= 0) st.players[s] = inGame(st) ? botAt(st, s) : null;
         delete st.members[cid];
         if (st.owner === cid) {
           const h = st.players.find(p => p && !p.bot && online(p.cid)) || st.players.find(p => p && !p.bot);
           if (h) st.owner = h.cid;
         }
+        if (!inGame(st)) seatAll(st, online);
         return;
       case 'bot': {
         if (inGame(st)) return 'Oyun başladı';
         if (!isAdmin(st, cid, online)) return 'Bunu odayı kuran yapabilir';
         const p = st.players[a.seat];
         if (p === undefined) return 'Geçersiz koltuk';
-        if (a.on && (!p || (!p.bot && !online(p.cid)))) st.players[a.seat] = botAt(a.seat);
+        if (a.on && (!p || (!p.bot && !online(p.cid)))) st.players[a.seat] = botAt(st, a.seat);
         else if (!a.on && p && p.bot) st.players[a.seat] = null;
         return;
       }
@@ -429,15 +467,25 @@
       case 'start':
         if (inGame(st)) return;
         if (!isAdmin(st, cid, online)) return 'Oyunu odayı kuran başlatır';
-        st.players = st.players.map((p, i) => p && (p.bot || online(p.cid)) ? p : botAt(i));
-        Object.assign(st, { score: zeros(sides(st)), history: [], parts: zeros(sides(st)), partLog: [], winner: -1, dealer: -1, see: {} }); // koltuklar değişmiş olabilir: yancı yeniden seçsin
-        deal(st);
+        seatAll(st, online, true);
+        st.players.forEach((p, i) => { if (!p || !p.bot && !online(p.cid)) st.players[i] = botAt(st, i); });
+        Object.assign(st, { score: zeros(sides(st)), history: [], parts: zeros(sides(st)), partLog: [], winner: -1, dealer: -1, see: {}, saw: {}, log: [], rec: null, hands: null, gid: newId(), t0: Date.now() }); // koltuklar değişmiş olabilir: yancı yeniden seçsin
+        if (paired(st) && st.players.filter(p => !p.bot).length > 1) startKura(st); else begin(st);
+        return;
+      case 'kura': // aynı anda birkaç kişi dokunabilir: hamle numarasına bakılmaz
+        if (st.phase !== 'kura' || s < 0) return;
+        if (!Number.isInteger(a.i) || a.i < 0 || a.i > 3) return 'Geçersiz kart';
+        if (st.kura.by.includes(s)) return;
+        if (st.kura.by[a.i] >= 0) return 'Bu kart alındı, başka kart seç';
+        st.kura.by[a.i] = s; st.tk++;
         return;
       case 'lobby':
         if (!inGame(st)) return; // iki kişi aynı anda bastı
         if (st.phase !== 'gameEnd' && !isAdmin(st, cid, online)) return 'Bunu odayı kuran yapabilir';
         if (s < 0 && !isAdmin(st, cid, online)) return 'Bunu oyuncular yapabilir';
+        if (st.phase !== 'gameEnd' && st.phase !== 'kura') record(st, true);
         st.phase = 'lobby'; st.tk++;
+        st.players = st.players.map(p => p && p.bot ? null : p); seatAll(st, online); // botlar kalkar, sonradan gelenler oyuna girer
         return;
     }
     if (s < 0) return 'Masada oturmuyorsun';
@@ -465,12 +513,14 @@
       sv: st.sv, tk: st.tk, phase: st.phase, cfg: st.cfg, you,
       admin: isAdmin(st, cid, online), owner: st.owner,
       players: st.players.map((p, i) => p && {
-        cid: p.cid, name: p.name, bot: p.bot, on: p.bot || online(p.cid), n: g && st.hands ? st.hands[i].length : 0
+        cid: p.cid, name: p.name, bot: p.bot, on: p.bot || online(p.cid), n: g && st.phase !== 'kura' && st.hands ? st.hands[i].length : 0
       }),
-      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => ({ cid: c, name: st.members[c].name, ...(g && looks(st, c) >= 0 ? { see: looks(st, c) } : {}) })), // see: kimin eline bakıyor, herkes bilsin
+      watchers: Object.keys(st.members).filter(c => seatOf(st, c) < 0 && online(c)).map(c => ({ cid: c, name: st.members[c].name, ...(st.members[c].yan ? { yan: 1 } : {}), ...(g && looks(st, c) >= 0 ? { see: looks(st, c) } : {}) })), // see: kimin eline bakıyor, herkes bilsin
       score: st.score, history: st.history, parts: st.parts, partLog: st.partLog, goal: goal(st), winner: st.winner, ack: st.acks[cid] || 0
     };
+    if (st.rec && (!g || st.phase === 'gameEnd') && st.recTo.includes(cid)) v.rec = st.rec;
     if (!g) return v;
+    if (st.phase === 'kura') { v.kura = { by: st.kura.by, c: st.kura.cards.map((c, i) => st.kura.by[i] >= 0 ? c : -1) }; return v; } // kapalı kartın ne olduğu kimseye gitmez
     const see = looks(st, cid); if (you < 0) v.see = see; if (see >= 0) v.seeHand = st.hands[see]; // see: -1 yancı henüz seçmedi; alan hiç yoksa masayı eski sürüm yürütüyor
     Object.assign(v, {
       dealer: st.dealer, turn: st.turn, bids: st.bids, high: st.high, forced: st.forced, trump: st.trump,
@@ -588,6 +638,7 @@
 
   /* ---- zaman akışı: botlar, el toplama, sonraki el, kopan oyuncular ---- */
   const waitFor = st => st.phase === 'partEnd' ? 9000 : st.phase === 'handEnd' ? { pisti: 7000, okey: 10000 }[st.cfg.mode] || 5000 : 0; // sonuç bu kadar görünür, sonra el kendiliğinden dağıtılır
+  const onlyCard = st => st.phase === 'play' && st.cfg.mode !== 'pisti' && st.cfg.mode !== 'okey' && legalFor(st, st.turn).length === 1; // bataklarda mecbur kart ve son kart
   class Runner {
     constructor(st, online, offlineSince) { this.st = st; this.online = online; this.offlineSince = offlineSince; this.tk = -1; this.since = 0; }
     // Durum değiştiyse true döner.
@@ -595,18 +646,25 @@
       const st = this.st;
       if (st.tk !== this.tk) { this.tk = st.tk; this.since = now; }
       const el = now - this.since, wait = waitFor(st);
+      if (st.phase === 'kura') return this.kura(st, el);
       if (st.phase === 'trickEnd') { if (el < (st.take && st.take.kind ? 2800 : 1500)) return false; finishTrick(st); return true; }
       if (st.phase === 'show') { if (el < 3000) return false; takeKitty(st); return true; }
       if (wait) { if (el < wait) return false; deal(st); return true; }
       if (!ACTING.includes(st.phase)) return false;
       const p = st.players[actor(st)];
       if (p.bot) { if (el < (st.phase === 'play' ? 800 : 1100)) return false; }
+      else if (onlyCard(st)) { if (el < 700 + st.tk % 5 * 110) return false; } // oynanabilecek tek kart: beklemeden oynanır
       else {
         const late = st.cfg.time && el >= st.cfg.time * 1000, gone = !this.online(p.cid) && el >= 1000 && now - this.offlineSince(p.cid) >= 30000;
         if (!late && !gone) return false;
         if (!gone && st.cfg.mode === 'okey') { move(st, st.turn, Okey.idle(st, st.turn)); return true; }
       }
       move(st, actor(st), botAction(st, st.turn)); return true;
+    }
+    kura(st, el) { // önce insanlar seçer; 20 sn seçmeyenin (kopuksa 4 sn) ve botların kartını masa çeker
+      const { by } = st.kura, wait = st.players.map((p, s) => s).filter(s => !by.includes(s)); if (!wait.length) { if (el < 3600) return false; endKura(st); return true; }
+      const ppl = wait.filter(s => !st.players[s].bot), off = ppl.filter(s => !this.online(st.players[s].cid)), s = !ppl.length ? el >= 700 ? wait[0] : -1 : off.length && el >= 4000 ? off[0] : el >= 20000 ? ppl[0] : -1; if (s < 0) return false;
+      const free = [0, 1, 2, 3].filter(i => by[i] < 0); by[free[randInt(free.length)]] = s; st.tk++; return true;
     }
     left(now) { // hamle süresi ya da sonraki ele kalan ms, yoksa 0
       const st = this.st, el = st.tk === this.tk ? now - this.since : 0, wait = waitFor(st);
@@ -618,6 +676,6 @@
 
   root.Engine = {
     GAMES, CFG_CHOICES, NUMS, MIN_BID, MOVES, base, handCap, bluff, answer, locked, takeKitty, ACTING, suit, rank, next, sideOf, alone, settle, seats, side, sides, cleanCfg, newRoom, deal, goal, up, legal, legalFor, trickWinner, scoreHand, scorePisti,
-    bid, pickTrump, bury, give, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled
+    bid, pickTrump, bury, give, play, finishTrick, join, act, view, seatOf, actor, openSeat, botAction, Runner, shuffled, onlyCard, startKura, endKura
   };
 })(typeof self !== 'undefined' ? self : globalThis);

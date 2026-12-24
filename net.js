@@ -13,7 +13,7 @@
   const rnd = n => crypto.getRandomValues(new Uint8Array(n));
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem('batak.' + k)); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem('batak.' + k, JSON.stringify(v)); } catch { /* dolu ya da kapalı */ } },
+    set(k, v) { try { localStorage.setItem('batak.' + k, JSON.stringify(v)); return true; } catch { return false; /* dolu ya da kapalı */ } },
     del(k) { try { localStorage.removeItem('batak.' + k); } catch { /* önemsiz */ } }
   };
   const newCode = () => { let s = ''; while (s.length < 6) { const x = rnd(1)[0]; if (x < 248) s += ALPHA[x % 31]; } return s; };
@@ -122,15 +122,15 @@
     }
     async start() {
       const base = await crypto.subtle.importKey('raw', enc.encode(this.code), 'PBKDF2', false, ['deriveBits']);
-      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v7') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
+      const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('esli-batak-v8') /* durum biçimi değişince artır: eski sürümle aynı masada buluşulmasın */, iterations: 150000 }, base, 384));
       this.key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
       this.me = await identity(this.profile);
       if (this.dead) return;
-      this.saveKey = 'oda7' + (this.profile || '') + '.' + this.code;
+      this.saveKey = 'oda8' + (this.profile || '') + '.' + this.code;
       const sv = store.get(this.saveKey);
       this.saved = sv && Date.now() - sv.at < 864e5 && sv.st ? sv : null;
       if (!this.create && !this.saved) { // önceki sürümde kurduğu masanın linki: oyun taşınamaz ama aynı kodla yeni masa açılır
-        const k = 'oda6' + (this.profile || '') + '.' + this.code, old = store.get(k);
+        const k = 'oda7' + (this.profile || '') + '.' + this.code, old = store.get(k);
         if (old) store.del(k);
         if (old && old.st && old.st.owner === this.me.cid && Date.now() - old.at < 864e5) this.create = true;
       }
@@ -204,6 +204,7 @@
       } else if (m.t === 'beacon') { if (from !== this.me.cid) this.seen[from] = { at: now, vis: m.vis, iid: m.i }; this.onbeacon(from, m, now); }
       else if (m.t === 'bye') { const s = this.seen[from]; if (s && s.iid === m.i) { s.at = Math.min(s.at, now - T.offline - 1); this.checkOnline(); } }
       else if ((m.t === 'vc' || m.t === 'vd') && this.onvoice) this.onvoice(from, m);
+      else if (m.t === 'ist' && this.onist && from !== this.me.cid) this.onist(from, m);
       else if (m.t === 'say' && from !== this.me.cid) this.onsay(from, String(m.x).slice(0, 80));
     }
     onbeacon(from, m, now) {
@@ -230,6 +231,7 @@
       const now = Date.now();
       if (m.t === 'act') { if (this.role === 'host') this.hostAct(from, m); }
       else if (m.t === 'rtc') { if (this.onvoice) this.onvoice(from, m); }
+      else if (m.t === 'ist') { if (this.onist) this.onist(from, m); }
       else if (m.t === 'err') this.onerr(String(m.x).slice(0, 80));
       else if (m.t === 'view') {
         if (this.role === 'host') return;
@@ -429,7 +431,7 @@
       this.runner = new E.Runner(this.st, () => true, () => 0);
       if (!old) E.act(this.st, 'me', { t: 'start' }, () => true);
     }
-    static key(profile) { return 'solo7' + (profile || ''); }
+    static key(profile) { return 'solo8' + (profile || ''); }
     static saved(profile) { const s = store.get(Solo.key(profile)); return s && s.st && s.st.phase !== 'gameEnd' && Date.now() - s.at < 864e5 ? s.st : null; } // sayfa kapanırsa antrenman kaldığı yerden sürer
     start() { this.push(); this.timer = setInterval(() => { if (this.runner.step(Date.now())) this.push(); }, 200); this.onstart && this.onstart(); }
     push() { this.st.sv++; store.set(this.key, { st: this.st, at: Date.now() }); const v = structuredClone(E.view(this.st, 'me', () => true)); v.left = this.runner.left(Date.now()); v.at = Date.now(); this.v = v; this.onview(v); }
