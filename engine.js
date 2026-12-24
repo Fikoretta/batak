@@ -23,13 +23,14 @@
     pk: [4, 2],                 // pişti kaç kişi: 4 eşli, 2 karşılıklı
     bluff: [0, 1],              // pişti blöflü mü
     by: [0, 1],                 // pişti neye göre biter: 0 puan, 1 el sayısı
+    es: [0, 1],                 // eşli oyunda eşler: 0 kura, 1 odada kendileri seçer
     eq: [0, 1],                 // okey 0 tek, 1 eşli
     yrd: [1, 0],                // okey yardımlı mı: dizme, toplam, işlek yer ve ceza uyarısı
     kat: [0, 1]                 // okey katlamalı mı: her açan öncekinden fazlasıyla açar
   };
   // Elle yazılan ayarlar: en az, en çok. time: hamle süresi (sn, 0 sınırsız); pt: pişti kaç puanda, ph: kaç elde biter; oh: okey kaç el
   const NUMS = { time: [0, 300], pt: [10, 999], ph: [1, 50], oh: [1, 30] };
-  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, eq: 0, kat: 0, yrd: 1, time: 0, pt: 101, ph: 5, oh: 5 };
+  const BASE_CFG = { mode: 'esli', target: 61, bo: 3, lock: 0, hands: 12, pk: 4, bluff: 0, by: 0, es: 0, eq: 0, kat: 0, yrd: 1, time: 0, pt: 101, ph: 5, oh: 5 };
   const LADDER = [31, 51, 61, 81, 101, 111]; // 1-1 olunca son parti bir üst basamağa oynanır
   const MIN_BID = 8, MIN_DEF = 2; // en düşük ihale; ihaleyi almayan taraf en az 2 el almalı
   const ACTING = ['bid', 'trump', 'bury', 'give', 'play', 'claim', 'draw'], MOVES = [...ACTING, 'bluff', 'take', 'back', 'open', 'lay', 'disc'];
@@ -470,7 +471,7 @@
         seatAll(st, online, true);
         st.players.forEach((p, i) => { if (!p || !p.bot && !online(p.cid)) st.players[i] = botAt(st, i); });
         Object.assign(st, { score: zeros(sides(st)), history: [], parts: zeros(sides(st)), partLog: [], winner: -1, dealer: -1, see: {}, saw: {}, log: [], rec: null, hands: null, gid: newId(), t0: Date.now() }); // koltuklar değişmiş olabilir: yancı yeniden seçsin
-        if (paired(st) && st.players.filter(p => !p.bot).length > 1) startKura(st); else begin(st);
+        if (paired(st) && !st.cfg.es && st.players.filter(p => !p.bot).length > 1) startKura(st); else begin(st);
         return;
       case 'kura': // aynı anda birkaç kişi dokunabilir: hamle numarasına bakılmaz
         if (st.phase !== 'kura' || s < 0) return;

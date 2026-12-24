@@ -257,16 +257,19 @@ else {
   function lobby() {
     show('lobby', `<div class="lobby"><div class="top"><div><small>Oda kodu</small><br><b>${room.code}</b></div><button data-do="ask-leave">Çık</button></div>
       <div class="row"><button class="go" data-do="share">Linki arkadaşlarına gönder</button></div><div id="lvoice"></div><div id="game"></div>
-      <h2>Odadakiler</h2><ul class="who" id="who"></ul><p class="note" id="lnote"></p>
+      <h2>Odadakiler</h2><div id="oes"></div><div class="who" id="who"></div><p class="note" id="lnote"></p>
       <div id="lstart"></div><div id="lstand"></div><h2>Masa ayarları</h2><div class="opts" id="opts"></div><div id="opt"></div><div id="oph"></div><div id="ooh"></div><div id="otime"></div><div id="mine"></div><button class="quiet" data-do="rules">Oyunun kurallarını oku</button></div>`);
     const A = V.admin, n = NP(), c = V.cfg;
     put('game', gamePick(mode(), A));
     const tag = (x, ...more) => { const L = [...more, x.cid && x.cid === V.owner && 'masayı kuran', x.on === false && 'bağlantı yok'].filter(Boolean); return `<b>${esc(x.name)}</b>${L.length ? `<small>${L.join(', ')}</small>` : ''}`; };
-    put('who', V.players.map((x, s) => !x ? '<li class="empty"><b>Boş yer</b></li>' : `<li class="${s === V.you ? 'me' : ''} ${x.on ? '' : 'off'}">${tag(x, s === V.you && 'sen', x.bot && 'bot')}</li>`).join('') + V.watchers.map(w => `<li class="yan ${w.cid === room.me.cid ? 'me' : ''}">${tag(w, w.cid === room.me.cid && 'sen', 'yancı')}</li>`).join(''));
+    const paired = n === 4 && !alone(), pick = paired && c.es === 1; // pick: eşler elle seçilir, 0-2 ve 1-3 numaralı yerler eştir
+    put('oes', paired ? segs('Eşler nasıl belirlensin', ['Kura çekilsin', 'Kendimiz seçelim'].map((t, i) => `<button data-do="cfg" data-k="es" data-n="${i}" aria-pressed="${(c.es || 0) === i}" ${A ? '' : 'disabled'}>${t}</button>`).join(''), 1) : '');
+    const spot1 = s => { const x = V.players[s], me = s === V.you, mate = pick && V.you >= 0 && s === (V.you + 2) % 4, t = x ? tag(x, me && 'sen', mate && 'eşin', x.bot && 'bot') : '<b>Boş yer</b>', cl = `${me ? 'me' : ''} ${!x ? 'empty' : x.on ? '' : 'off'}`; return pick && !me && !mate ? `<button class="${cl}" data-do="sit" data-n="${s}" ${V.you < 0 && x && !x.bot && x.on ? 'disabled' : ''}>${t}<small>${x && !x.bot ? 'yer değiştir' : 'buraya geç'}</small></button>` : `<div class="${cl}">${t}</div>`; };
+    put('who', (pick ? [[0, 2], [1, 3]].map((t, i) => `<section class="team t${i}" aria-label="${i + 1}. takım"><h3>${i + 1}. takım</h3>${t.map(spot1).join('')}</section>`).join('') : V.players.map((_, s) => spot1(s)).join('')) + V.watchers.map(w => `<div class="yan ${w.cid === room.me.cid ? 'me' : ''}">${tag(w, w.cid === room.me.cid && 'sen', 'yancı')}</div>`).join(''));
     const people = V.players.filter(x => x && !x.bot && x.on).length, empty = V.players.filter(x => !x || (!x.bot && !x.on)).length;
 
     const free = V.players.findIndex(x => !x || x.bot || !x.on);
-    put('lnote', n === 4 && !alone() ? 'Oyun başlayınca yere dört kapalı kart açılır, herkes birini seçer. Aynı rengi çekenler eş olur.' : 'Herkes kendine oynar.');
+    put('lnote', pick ? 'Aynı takımdakiler eştir. Eşinin takımındaki yere dokun; doluysa oradakiyle yer değiştirirsin.' : paired ? 'Oyun başlayınca yere dört kapalı kart açılır, herkes birini seçer. Aynı rengi çekenler eş olur.' : 'Herkes kendine oynar.');
     put('lstand', V.you >= 0 ? `<button class="quiet" data-do="stand">${V.watchers.some(w => !w.yan) ? 'Yerimi bekleyene ver' : 'Oynamayacağım, yancı olayım'}</button>` : free >= 0 ? `<button class="us" data-do="sit" data-n="${free}">Ben de oynayacağım</button>` : '<p class="note">Masa dolu, yancısın. Oynayanlardan biri yerini sana verebilir.</p>');
     put('lstart', A ? `<button class="us" style="width:100%" data-do="start">${empty ? `Oyunu başlat (${empty} bot katılır)` : 'Oyunu başlat'}</button>`
       : `<p>${people < n ? 'Arkadaşlar bekleniyor.' : 'Masa tamam.'} Oyunu masayı kuran başlatacak.</p>`);
@@ -545,6 +548,7 @@ else {
     return `${log}<table><thead><tr><th>${V.history[0].n ? 'İhale' : 'El'}</th>${o.map(t => `<th>${esc(label(t))}</th>`).join('')}</tr></thead><tbody>${V.history.map((h, i) => `<tr><td>${row(h, i)}</td>${o.map(t => `<td>${sgn(h.delta[t])}</td>`).join('')}</tr>`).join('')}</tbody><tfoot><tr><td>Toplam</td>${o.map(t => `<td>${sgn(V.score[t])}</td>`).join('')}</tr></tfoot></table><p class="note">${until}</p>`;
   }
   const YANCI = 'Oturmayan yancı istediği oyuncunun eline bakabilir; kimin eline baktığı o oyuncunun adının altında yazar. Bir ele bakan, o el bitmeden başka koltuğa oturamaz.';
+  const ESEC = 'Eşleri odadakiler kendileri seçer: aynı takımda duranlar karşılıklı oturur.';
   const KURA = 'Eşler oyun başlarken kurayla belirlenir: ikisi siyah ikisi kırmızı dört kapalı karttan herkes birini seçer, aynı rengi çekenler karşılıklı oturur.';
   function okeyRules(c) {
     const L = [c.eq ? 'Karşılıklı oturanlar ortaktır, puanları toplanır.' : 'Dört kişi oynar, herkes kendine.', 'Herkese 21, ilk oynayana 22 taş dağıtılır. Göstergenin bir büyüğü okeydir ve her taşın yerine geçer; sahte okey, okey olan taşın kendisidir. Gösterge 13 ise okey 1 olur.',
@@ -553,7 +557,7 @@ else {
       'Seri aynı renkten sıralı en az 3 taştır, 13 ten sonra 1 gelmez. Grup aynı sayının 3 ya da 4 ayrı rengidir.', 'Açtıktan sonra yeni per indirebilir, masadaki bütün serilere ve gruplara taş işleyebilirsin. Perdeki okeyin yerine gerçek taşı koyarsan okeyi alırsın.',
       'Çift açan yeni seri açamaz, ama çift indirir ve taş işler. Seri açan, masada çift açan varsa çift de indirebilir.', 'Masaya işlenebilen bir taşı ya da okeyi atmak 101 cezadır; eli bitiren taşta ceza olmaz.',
       ...(c.yrd === 0 ? ['Yardımsız masa: oyun taş dizmez, toplamı ve işlek yerleri göstermez, cezalı taş atarken uyarmaz. Yanlış açan (geçersiz per, yetmeyen toplam ya da çift) taşlarını geri alır ve her seferinde 101 ceza yazar.'] : []), 'Son taşını atan eli bitirir ve −101 yazar. Açanlar ellerinde kalan sayıların toplamını yazar (kalan okey 101, çift açan iki katı), açamayan 202 yazar.', 'Okey atarak, çiftle ya da elden (kimse açmadan, bir seferde) bitirmek bütün puanları ikişer kat yapar.',
-      ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, ...(c.eq ? [KURA] : []), YANCI, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
+      ...(c.eq ? ['Ortaklardan biri bitirirse takım yalnız bitiş puanını yazar.'] : []), 'Ortadaki taşlar biterse el biter, kimse −101 almaz.', `${c.oh} el oynanır, toplamı en düşük olan kazanır; başta eşitlik varsa bir el daha oynanır.`, ...(c.eq ? [c.es ? ESEC : KURA] : []), YANCI, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.'];
     return `<h2>101 okey kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
   }
   function rules() {
@@ -581,7 +585,7 @@ else {
       L.push(`${E.base(c)} puana ulaşan ${who} ${c.bo === 3 ? 'partiyi' : 'oyunu'} alır; birden fazlası geçtiyse yüksek olan alır, eşitlikte bir el daha oynanır.`);
       if (c.bo === 3) L.push(`İki parti alan maçı kazanır. ${n === 3 ? 'İki oyuncu birer parti alırsa sonraki parti' : 'Durum 1-1 olursa son parti'} ${E.up(E.base(c))} puana oynanır. Her parti sıfırdan başlar.`);
     }
-    if (n === 4) L.push(KURA);
+    if (n === 4) L.push(c.es ? ESEC : KURA);
     if (M !== 'pisti') L.push('Oynanabilecek tek kart kaldıysa (mecbur kart, tek kalan renk, son kart) oyun onu kendisi oynar.');
     L.push(YANCI, 'Bağlantısı 30 saniye kopan oyuncunun yerine bot oynar; dönünce kaldığı yerden devam eder.');
     return `<h2>${GAMES[M].name} kuralları</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>`;
