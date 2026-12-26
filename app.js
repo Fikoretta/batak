@@ -349,7 +349,7 @@ else {
     const M = mode(), cap = E.handCap(V.cfg), T = V.trump, D = V.declarer, koz = T >= 0 ? ico(T) + `<span class="note">${SUIT[T]}</span>` : '';
     topBar(M === 'pisti' ? `${cap ? `${handNo()}. el / ${cap}` : 'Destede'}<br><b>${V.deckN}</b>` : M === 'u358' ? `${handNo()}. el / ${cap}<br><b>${koz}</b>`
       : D < 0 ? `İhale${V.high ? `<br><b>${V.high.n}</b>` : ''}` : `${esc(nm(D))}<br><b>${V.high.n} ${koz}</b>`);
-    const op = V.open >= 0 && V.openHand.length ? pos(V.open) : 0, winner = V.phase !== 'trickEnd' ? -1 : M !== 'pisti' ? V.turn : V.take ? V.take.s : -1;
+    const op = V.open >= 0 && V.openHand.length ? pos(V.open) : 0, winner = V.phase !== 'trickEnd' ? -1 : M !== 'pisti' ? V.turn : V.take && V.take.kind !== 'caught' ? V.take.s : -1; // yakalanan blöfte kartlar yerde kalır
     $('felt').className = `felt ${V.take && V.take.kind ? 'slow' : ''} ${op % 2 ? 'o' + op : ''} ${winner >= 0 ? 'w' + pos(winner) : ''}`;
     put('fans', V.players.map((x, s) => { const p = pos(s), k = s === V.open ? 0 : x.n; return p ? `<div class="fan f${p}">${Array.from({ length: k }, (_, i) => `<i style="--i:${((i - (k - 1) / 2) * Math.min(1, 13 / k)).toFixed(1)}"></i>`).join('')}</div>` : ''; }).join(''));
 
@@ -579,7 +579,7 @@ else {
     if (M === 'pisti') L.push(n === 4 ? 'Karşılıklı oturanlar ortaktır, aldıkları kartlar birlikte sayılır.' : 'İki kişi karşılıklı oynar.', 'Herkese 4 kart dağıtılır, yere 3 kapalı 1 açık kart konur. Eller bitince desteden yeniden 4 kart dağıtılır.',
       'En üstteki kartla aynı değerde kart atan yerdekilerin hepsini alır. Vale her kartı alır. İlk alan, alttaki kapalı kartları da alır ve görür.', 'Yerde tek kart varken onu eşiyle almak piştidir: 10 puan. Tek valeyi valeyle almak 20 puan. Tek kartı valeyle almak pişti sayılmaz.',
       'As ve vale 1, sinek 2 iki, karo 10 üç puandır. Kartların çoğunu toplayan 3 puan daha yazar, 26-26 ise kimse yazmaz.', 'Deste bitince yerde kalan kartlar son alanındır.');
-    if (M === 'pisti' && c.bluff) L.push(`Blöf: yerde tek kart varken kartını kapalı atıp pişti diyebilirsin. Sıradaki rakip kabul ederse kart hiç açılmaz, 10 puanı ve kartları ${n === 4 ? 'takımın' : 'sen'} ${n === 4 ? 'alır' : 'alırsın'}.`, 'Rakip açtırırsa: gerçekten piştiyse 20 puan ve kartlar atanın, blöfse 20 puan ve kartlar açtıranın. Yerdeki kart vale ise bu puanlar iki katıdır.');
+    if (M === 'pisti' && c.bluff) L.push(`Blöf: yerde tek kart varken kartını kapalı atıp pişti diyebilirsin. Sıradaki rakip kabul ederse kart hiç açılmaz, 10 puanı ve kartları ${n === 4 ? 'takımın' : 'sen'} ${n === 4 ? 'alır' : 'alırsın'}.`, 'Rakip açtırırsa: gerçekten piştiyse 20 puan ve kartlar atanın, blöfse 20 puan açtıranın, kartlar açık olarak yerde kalır. Yerdeki kart vale ise bu puanlar iki katıdır.');
     if (M === 'pisti' && c.by) L.push(`${c.ph} el oynanır, toplamı en yüksek olan kazanır; eşitlikte bir el daha oynanır.`);
     if (!E.handCap(c)) {
       L.push(`${E.base(c)} puana ulaşan ${who} ${c.bo === 3 ? 'partiyi' : 'oyunu'} alır; birden fazlası geçtiyse yüksek olan alır, eşitlikte bir el daha oynanır.`);

@@ -319,7 +319,12 @@
     st.turn = next(st.turn, N(st)); st.phase = 'play';
   }
   function finishTake(st) {
-    const t = st.take, all = [...st.down, ...st.pile.map(p => p.c)]; st.tk++;
+    let t = st.take; st.tk++;
+    if (t && t.kind === 'caught') { // blöf yakalandı: puan açtıranın, iki kart açık olarak yerde kalır ve oyun üstlerine sürer
+      st.pis[side(st, t.s)].push(t.bonus); st.take = t = null; st.pile = st.pile.map(p => ({ s: -1, c: p.c }));
+      if (st.hands.some(h => h.length) || st.deck.length) return advance(st);
+    }
+    const all = [...st.down, ...st.pile.map(p => p.c)];
     if (t) {
       const x = side(st, t.s);
       st.cap[x].push(...all); if (t.bonus) st.pis[x].push(t.bonus);
